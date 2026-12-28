@@ -7,14 +7,16 @@
 use std::{
     env,
     fs::{self, OpenOptions},
-    io::{self, Write},
+    io::{self, Read, Write},
+    net::{SocketAddr, TcpListener, TcpStream},
     path::{Path, PathBuf},
-    process::{Command, ExitStatus},
-    time::{SystemTime, UNIX_EPOCH},
+    process::{Child, Command, ExitStatus, Stdio},
+    thread,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use glow_core::{ConnectionMode, VlessParseError, VlessProfile};
-use serde_json::Value;
+use serde_json::{json, Value};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -29,6 +31,8 @@ pub enum GlowError {
     InvalidConfig(String),
     #[error("sing-box exited with status {0}")]
     EngineFailed(String),
+    #[error("VLESS preflight failed; no TUN routes or desktop proxy settings were applied: {0}")]
+    PreflightFailed(String),
     #[error("profile name must contain only ASCII letters, digits, '-' or '_'")]
     InvalidProfileName,
     #[error("profile already exists (use --force to replace it)")]
@@ -198,19 +202,18 @@ pub fn list_profiles(system: bool) -> Result<Vec<String>, GlowError> {
     Ok(profiles)
 }
 
-fn check_config(
-    engine: &Path,
-    config_file: &TemporaryConfig,
-) -> Result<(), GlowError> {
+fn check_config(engine: &Path, config_file: &TemporaryConfig) -> Result<(), GlowError> {
     let output = Command::new(engine)
         .arg("check")
         .arg("-c")
         .arg(&config_file.path)
         .output()
-        .map_err(|error| GlowError::EngineStart(format!(
-            "{}: {error}. Install sing-box and ensure it is in PATH.",
-            engine.display()
-        )))?;
+        .map_err(|error| {
+            GlowError::EngineStart(format!(
+                "{}: {error}. Install sing-box and ensure it is in PATH.",
+                engine.display()
+            ))
+        })?;
 
     if !output.status.success() {
         let message = String::from_utf8_lossy(&output.stderr).trim().to_owned();
@@ -222,6 +225,141 @@ fn check_config(
         }));
     }
     Ok(())
+}
+
+fn wait_for_proxy(child: &mut Child, port: u16) -> Result<(), GlowError> {
+    let address = SocketAddr::from(([127, 0, 0, 1], port));
+    for _ in 0..100 {
+        if let Some(status) = child.try_wait()? {
+            return Err(GlowError::PreflightFailed(format!(
+                "sing-box exited before its local proxy became ready (status {status})"
+            )));
+        }
+        if TcpStream::connect_timeout(&address, Duration::from_millis(150)).is_ok() {
+            return Ok(());
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    Err(GlowError::PreflightFailed(
+        "sing-box did not open its temporary local proxy within 10 seconds".to_owned(),
+    ))
+}
+
+fn socks5_connect(local_port: u16, target_host: &str, target_port: u16) -> Result<(), String> {
+    let address = SocketAddr::from(([127, 0, 0, 1], local_port));
+    let mut stream = TcpStream::connect_timeout(&address, Duration::from_secs(2))
+        .map_err(|error| format!("local proxy connection failed: {error}"))?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(4)))
+        .map_err(|error| error.to_string())?;
+    stream
+        .set_write_timeout(Some(Duration::from_secs(4)))
+        .map_err(|error| error.to_string())?;
+
+    stream
+        .write_all(&[0x05, 0x01, 0x00])
+        .map_err(|error| error.to_string())?;
+    let mut greeting = [0_u8; 2];
+    stream
+        .read_exact(&mut greeting)
+        .map_err(|error| format!("SOCKS handshake failed: {error}"))?;
+    if greeting != [0x05, 0x00] {
+        return Err("local proxy did not accept unauthenticated SOCKS5".to_owned());
+    }
+
+    let host = target_host.as_bytes();
+    if host.is_empty() || host.len() > u8::MAX as usize {
+        return Err("invalid preflight target host".to_owned());
+    }
+    let mut request = vec![0x05, 0x01, 0x00, 0x03, host.len() as u8];
+    request.extend_from_slice(host);
+    request.extend_from_slice(&target_port.to_be_bytes());
+    stream
+        .write_all(&request)
+        .map_err(|error| error.to_string())?;
+
+    let mut response = [0_u8; 4];
+    stream
+        .read_exact(&mut response)
+        .map_err(|error| format!("VLESS outbound probe failed: {error}"))?;
+    if response[0] != 0x05 || response[1] != 0x00 {
+        return Err(format!("remote connection probe was rejected (SOCKS reply {})", response[1]));
+    }
+
+    // Consume the SOCKS5 bind address and port so the connection is fully drained.
+    match response[3] {
+        0x01 => {
+            let mut rest = [0_u8; 6];
+            stream.read_exact(&mut rest).map_err(|error| error.to_string())?;
+        }
+        0x03 => {
+            let mut length = [0_u8; 1];
+            stream.read_exact(&mut length).map_err(|error| error.to_string())?;
+            let mut rest = vec![0_u8; usize::from(length[0]) + 2];
+            stream.read_exact(&mut rest).map_err(|error| error.to_string())?;
+        }
+        0x04 => {
+            let mut rest = [0_u8; 18];
+            stream.read_exact(&mut rest).map_err(|error| error.to_string())?;
+        }
+        _ => return Err("local proxy returned an invalid SOCKS5 address type".to_owned()),
+    }
+
+    Ok(())
+}
+
+/// Bring up a temporary loopback proxy and verify that the VLESS outbound can
+/// establish a real TCP connection before enabling TUN routes or system proxy.
+fn preflight(
+    profile: &VlessProfile,
+    engine: &Path,
+    system_runtime: bool,
+) -> Result<(), GlowError> {
+    let reservation = TcpListener::bind("127.0.0.1:0")?;
+    let port = reservation.local_addr()?.port();
+    drop(reservation);
+
+    let mut config = profile.sing_box_config(ConnectionMode::SystemProxy);
+    config["inbounds"][0]["listen_port"] = json!(port);
+    config["inbounds"][0]["set_system_proxy"] = json!(false);
+
+    let config_file = TemporaryConfig::create(&config, system_runtime)?;
+    check_config(engine, &config_file)?;
+
+    let mut child = Command::new(engine)
+        .arg("run")
+        .arg("-c")
+        .arg(&config_file.path)
+        .stdout(Stdio::null())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .map_err(|error| GlowError::EngineStart(format!("{}: {error}", engine.display())))?;
+
+    let probe_result = (|| -> Result<(), GlowError> {
+        wait_for_proxy(&mut child, port)?;
+
+        let targets = [
+            "www.cloudflare.com",
+            "www.google.com",
+            "example.com",
+        ];
+        let mut errors = Vec::new();
+        for target in targets {
+            match socks5_connect(port, target, 443) {
+                Ok(()) => return Ok(()),
+                Err(error) => errors.push(format!("{target}: {error}")),
+            }
+        }
+
+        Err(GlowError::PreflightFailed(format!(
+            "the VLESS outbound could not connect to any preflight target ({})",
+            errors.join("; ")
+        )))
+    })();
+
+    let _ = child.kill();
+    let _ = child.wait();
+    probe_result
 }
 
 /// Validate a link by asking sing-box to parse the generated config.
@@ -242,12 +380,17 @@ pub fn run_link(
     mode: ConnectionMode,
     engine: &Path,
     system_runtime: bool,
+    skip_preflight: bool,
 ) -> Result<ExitStatus, GlowError> {
     if system_runtime && mode == ConnectionMode::SystemProxy {
         return Err(GlowError::SystemProxyFromSystemService);
     }
 
     let profile = VlessProfile::parse(link)?;
+    if !skip_preflight {
+        preflight(&profile, engine, system_runtime)?;
+    }
+
     let config = profile.sing_box_config(mode);
     let config_file = TemporaryConfig::create(&config, system_runtime)?;
     check_config(engine, &config_file)?;
@@ -270,9 +413,10 @@ pub fn run_profile(
     mode: ConnectionMode,
     engine: &Path,
     system_runtime: bool,
+    skip_preflight: bool,
 ) -> Result<ExitStatus, GlowError> {
     let link = read_profile(name, system_runtime)?;
-    run_link(&link, mode, engine, system_runtime)
+    run_link(&link, mode, engine, system_runtime, skip_preflight)
 }
 
 #[cfg(test)]
