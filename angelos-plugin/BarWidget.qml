@@ -84,7 +84,7 @@ Item {
 
         if (phonkEnabled && !soundProcess.running) {
             const soundUrl = String(Qt.resolvedUrl("assets/connect-phonk.wav"));
-            const soundPath = decodeURIComponent(soundUrl.replace(/^file:\/\//, ""));
+            const soundPath = decodeURIComponent(soundUrl.indexOf("file://") === 0 ? soundUrl.substring(7) : soundUrl);
             soundProcess.exec([
                 "sh", "-c",
                 "if command -v pw-play >/dev/null 2>&1; then exec pw-play \"$1\"; elif command -v paplay >/dev/null 2>&1; then exec paplay \"$1\"; else exit 127; fi",
