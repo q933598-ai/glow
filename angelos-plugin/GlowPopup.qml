@@ -57,8 +57,6 @@ PopupWindow {
             PopupManager.active = null;
     }
 
-    Keys.onEscapePressed: PopupManager.close(root)
-
     BackgroundEffect.blurRegion: Config.appearance.blur ? blurRegion : null
     Region {
         id: blurRegion
@@ -72,6 +70,8 @@ PopupWindow {
         padding: root.pad
         pixelColor: Theme.panel
         radius: Skin.cardRadius
+        focus: true
+        Keys.onEscapePressed: PopupManager.close(root)
 
         Column {
             anchors.fill: parent
