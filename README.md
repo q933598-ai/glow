@@ -60,6 +60,14 @@ bash scripts/install-angelos-plugin.sh
 
 The installer copies the plugin to `~/.config/angelos/plugins/glow`, validates its manifest and reloads AngelOS so the updated QML files are picked up. Then open AngelOS → Settings → Plugins and enable Glow.
 
+To avoid a password prompt every time you start or stop TUN, install the narrowly-scoped Polkit rule once:
+
+```bash
+bash scripts/install-polkit-rule.sh
+```
+
+It grants active local members of `wheel` permission to start and stop only `glow.service`. It does not grant general root access or permission to edit system units. Importing/replacing the system TUN profile still requires administrator authorization.
+
 System Proxy runs inside the logged-in desktop session and should **not** be started with sudo.
 
 Import a profile from the terminal (the link prompt is hidden):
@@ -141,6 +149,12 @@ Before it enables TUN routing or requests desktop proxy integration, Glow:
 If the preflight fails, Glow returns an error and does not enable TUN routes or desktop proxy settings. This is an initial reachability check, not a guarantee that a connection will remain healthy after startup. There is no Kill Switch in this MVP.
 
 For advanced debugging only, `--skip-preflight` can bypass this check. Do not use it for normal boot autostart.
+
+## Performance notes
+
+The selected VLESS server and transport determine most of the available throughput. sing-box documents standard gRPC as compatible but relatively low-performance. If a `type=grpc` profile is slow, ask the provider for an alternative VLESS transport/profile (for example TCP with Reality, if offered) and compare it with the same server. Glow cannot turn a provider's gRPC endpoint into a different server-side transport.
+
+Linux TUN already uses sing-box `auto_redirect`, which the sing-box documentation recommends for Linux routing performance. A slow connection is not automatically a local TUN performance problem; verify the same profile in another sing-box-based client and compare a speed test with TUN off.
 
 ## Modes
 
