@@ -1,6 +1,6 @@
 //! Engine-neutral domain types and VLESS-to-sing-box configuration for Glow.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use percent_encoding::percent_decode_str;
 use serde::{Deserialize, Serialize};
@@ -52,6 +52,63 @@ impl Default for AppSettings {
             autoconnect: false,
             selected_profile: None,
         }
+    }
+}
+
+/// How selected desktop applications are routed while TUN is active.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum RoutingMode {
+    /// All public traffic uses the VLESS proxy (the existing Glow behavior).
+    #[default]
+    Global,
+    /// All public traffic uses the proxy except the selected processes.
+    BypassSelected,
+    /// Only the selected processes use the proxy; other public traffic is direct.
+    OnlySelected,
+}
+
+/// Per-application routing policy for sing-box on Linux.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct RoutingSettings {
+    pub mode: RoutingMode,
+    #[serde(default)]
+    pub selected_processes: Vec<String>,
+}
+
+#[derive(Debug, Error, Clone, PartialEq, Eq)]
+pub enum RoutingSettingsError {
+    #[error("at most 64 application process names can be selected")]
+    TooManyProcesses,
+    #[error("process names must be non-empty, trimmed, at most 255 bytes, and contain no control characters")]
+    InvalidProcessName,
+    #[error("the selected process list contains a duplicate name")]
+    DuplicateProcessName,
+    #[error("per-application routing is available in TUN mode, not System Proxy mode")]
+    SystemProxyDoesNotSupportAppRouting,
+}
+
+impl RoutingSettings {
+    pub fn validate(&self) -> Result<(), RoutingSettingsError> {
+        if self.selected_processes.len() > 64 {
+            return Err(RoutingSettingsError::TooManyProcesses);
+        }
+
+        let mut unique = HashSet::new();
+        for name in &self.selected_processes {
+            if name.is_empty()
+                || name.trim() != name
+                || name.len() > 255
+                || name.chars().any(char::is_control)
+            {
+                return Err(RoutingSettingsError::InvalidProcessName);
+            }
+            if !unique.insert(name.as_str()) {
+                return Err(RoutingSettingsError::DuplicateProcessName);
+            }
+        }
+
+        Ok(())
     }
 }
 
@@ -254,8 +311,27 @@ impl VlessProfile {
         self.server_port
     }
 
-    /// Build a complete sing-box configuration for the selected Linux mode.
+    /// Build a complete sing-box configuration using Glow's default global routing.
     pub fn sing_box_config(&self, mode: ConnectionMode) -> Value {
+        self.sing_box_config_with_routing(mode, &RoutingSettings::default())
+            .expect("default routing settings are valid")
+    }
+
+    /// Build a sing-box configuration with an explicit application-routing policy.
+    ///
+    /// Process-name routing is supported by sing-box on Linux and requires TUN.
+    /// The private/LAN rule remains ahead of application rules so local network
+    /// access is preserved in every routing mode.
+    pub fn sing_box_config_with_routing(
+        &self,
+        mode: ConnectionMode,
+        routing: &RoutingSettings,
+    ) -> Result<Value, RoutingSettingsError> {
+        routing.validate()?;
+        if mode == ConnectionMode::SystemProxy && routing.mode != RoutingMode::Global {
+            return Err(RoutingSettingsError::SystemProxyDoesNotSupportAppRouting);
+        }
+
         let inbound = match mode {
             ConnectionMode::Tun => json!({
                 "type": "tun",
@@ -277,7 +353,44 @@ impl VlessProfile {
             }),
         };
 
-        json!({
+        let process_outbound = match routing.mode {
+            RoutingMode::Global => None,
+            RoutingMode::BypassSelected => Some("direct"),
+            RoutingMode::OnlySelected => Some("proxy"),
+        };
+        let mut route_rules = vec![
+            json!({ "action": "sniff" }),
+            json!({ "protocol": "dns", "action": "hijack-dns" }),
+            json!({ "ip_is_private": true, "outbound": "direct" }),
+        ];
+
+        if let Some(outbound) = process_outbound {
+            if !routing.selected_processes.is_empty() {
+                route_rules.push(json!({
+                    "process_name": routing.selected_processes,
+                    "outbound": outbound
+                }));
+            }
+        }
+
+        // In an explicit per-app bypass rule, the process rule takes precedence
+        // over these service-specific domain routes.
+        route_rules.push(json!({
+            "domain_suffix": [
+                "pinterest.com",
+                "pinterest.net",
+                "pinimg.com",
+                "pinterestcdn.com"
+            ],
+            "outbound": "proxy"
+        }));
+
+        let final_outbound = match routing.mode {
+            RoutingMode::OnlySelected => "direct",
+            RoutingMode::Global | RoutingMode::BypassSelected => "proxy",
+        };
+
+        Ok(json!({
             "log": {
                 "level": "info",
                 "timestamp": true
@@ -332,25 +445,12 @@ impl VlessProfile {
                 { "type": "direct", "tag": "direct" }
             ],
             "route": {
-                "rules": [
-                    { "action": "sniff" },
-                    { "protocol": "dns", "action": "hijack-dns" },
-                    {
-                        "domain_suffix": [
-                            "pinterest.com",
-                            "pinterest.net",
-                            "pinimg.com",
-                            "pinterestcdn.com"
-                        ],
-                        "outbound": "proxy"
-                    },
-                    { "ip_is_private": true, "outbound": "direct" }
-                ],
+                "rules": route_rules,
                 "default_domain_resolver": "local",
                 "auto_detect_interface": true,
-                "final": "proxy"
+                "final": final_outbound
             }
-        })
+        }))
     }
 }
 
@@ -438,7 +538,7 @@ mod tests {
         let profile = VlessProfile::parse(&link).expect("valid VLESS link");
         let config = profile.sing_box_config(ConnectionMode::Tun);
 
-        let pinterest_route = &config["route"]["rules"][2];
+        let pinterest_route = &config["route"]["rules"][3];
         assert_eq!(pinterest_route["outbound"], "proxy");
         let pinterest_domains = pinterest_route["domain_suffix"]
             .as_array()
@@ -471,6 +571,80 @@ mod tests {
         assert_eq!(config["route"]["final"], "proxy");
         assert_eq!(config["dns"]["final"], "remote");
         assert_eq!(config["dns"]["strategy"], "ipv4_only");
+    }
+
+    #[test]
+    fn routes_selected_processes_direct_while_global_traffic_uses_proxy() {
+        let link = format!("vless://{UUID}@example.org:443");
+        let profile = VlessProfile::parse(&link).expect("valid VLESS link");
+        let routing = RoutingSettings {
+            mode: RoutingMode::BypassSelected,
+            selected_processes: vec!["firefox".to_owned(), "discord".to_owned()],
+        };
+        let config = profile
+            .sing_box_config_with_routing(ConnectionMode::Tun, &routing)
+            .expect("valid application routing settings");
+
+        assert_eq!(config["route"]["final"], "proxy");
+        let process_rule = config["route"]["rules"]
+            .as_array()
+            .expect("route rules")
+            .iter()
+            .find(|rule| rule.get("process_name").is_some())
+            .expect("process routing rule");
+        assert_eq!(process_rule["outbound"], "direct");
+        assert_eq!(process_rule["process_name"], json!(["firefox", "discord"]));
+    }
+
+    #[test]
+    fn routes_only_selected_processes_through_proxy() {
+        let link = format!("vless://{UUID}@example.org:443");
+        let profile = VlessProfile::parse(&link).expect("valid VLESS link");
+        let routing = RoutingSettings {
+            mode: RoutingMode::OnlySelected,
+            selected_processes: vec!["firefox".to_owned()],
+        };
+        let config = profile
+            .sing_box_config_with_routing(ConnectionMode::Tun, &routing)
+            .expect("valid application routing settings");
+
+        assert_eq!(config["route"]["final"], "direct");
+        let process_rule = config["route"]["rules"]
+            .as_array()
+            .expect("route rules")
+            .iter()
+            .find(|rule| rule.get("process_name").is_some())
+            .expect("process routing rule");
+        assert_eq!(process_rule["outbound"], "proxy");
+        assert_eq!(config["route"]["rules"][2]["ip_is_private"], true);
+    }
+
+    #[test]
+    fn rejects_invalid_application_routing_settings() {
+        let link = format!("vless://{UUID}@example.org:443");
+        let profile = VlessProfile::parse(&link).expect("valid VLESS link");
+        let invalid = RoutingSettings {
+            mode: RoutingMode::BypassSelected,
+            selected_processes: vec!["".to_owned()],
+        };
+        assert!(matches!(
+            profile.sing_box_config_with_routing(ConnectionMode::Tun, &invalid),
+            Err(RoutingSettingsError::InvalidProcessName)
+        ));
+    }
+
+    #[test]
+    fn rejects_application_routing_in_system_proxy_mode() {
+        let link = format!("vless://{UUID}@example.org:443");
+        let profile = VlessProfile::parse(&link).expect("valid VLESS link");
+        let routing = RoutingSettings {
+            mode: RoutingMode::BypassSelected,
+            selected_processes: vec!["firefox".to_owned()],
+        };
+        assert!(matches!(
+            profile.sing_box_config_with_routing(ConnectionMode::SystemProxy, &routing),
+            Err(RoutingSettingsError::SystemProxyDoesNotSupportAppRouting)
+        ));
     }
 
     #[test]
