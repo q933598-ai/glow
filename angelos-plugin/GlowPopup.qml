@@ -90,7 +90,7 @@ PopupWindow {
                 width: parent.width
                 height: root.headerHeight
                 radius: Skin.radius
-                color: Skin.surfaceAlt
+                color: Theme.panelAlt
                 border.width: 1
                 border.color: Skin.separator
 
