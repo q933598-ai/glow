@@ -10,3 +10,5 @@ path = "src/main.rs"
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
+glow-core = { path = "../glow-core" }
+glow-daemon = { path = "../glow-daemon" }
