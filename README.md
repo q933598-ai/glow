@@ -150,11 +150,13 @@ If the preflight fails, Glow returns an error and does not enable TUN routes or 
 
 For advanced debugging only, `--skip-preflight` can bypass this check. Do not use it for normal boot autostart.
 
-## Performance and direct-service routing
+## Routing and performance
+
+The default route sends public Internet traffic through the selected VLESS outbound. DNS uses the remote resolver through the proxy outbound, so DNS queries are tunneled as well. Private/local IP ranges are kept direct for access to the local network.
+
+DNS resolution uses `ipv4_only` globally. This avoids returning IPv6 records to clients when the local connection has no working IPv6 route. IPv6-only destinations will therefore not resolve through the default DNS strategy. Pinterest and OpenAI have explicit remote-DNS rules, but neither service is bypassed: their web traffic remains inside the VPN. Websites see the VPN exit IP rather than the device's ordinary public IP.
 
 The selected VLESS server and transport determine most of the available throughput. sing-box documents standard gRPC as compatible but relatively low-performance. If a `type=grpc` profile is slow, ask the provider for an alternative VLESS transport/profile (for example TCP with Reality, if offered) and compare it with the same server. Glow cannot turn a provider's gRPC endpoint into a different server-side transport.
-
-By default, Glow routes ChatGPT/OpenAI and Pinterest/Pinterest image CDN domains directly, outside the VPN, and sends their DNS queries to the local DNS resolver. Other traffic remains routed through the selected VLESS outbound. This is intended to avoid VPN exit-IP restrictions for ChatGPT and slow remote CDN paths for Pinterest. These services see the device's ordinary public IP, not the VPN exit IP. The direct-routing list is in `glow-core` and can be removed or changed if you want all traffic to remain in the tunnel.
 
 Linux TUN already uses sing-box `auto_redirect`, which the sing-box documentation recommends for Linux routing performance. A slow connection is not automatically a local TUN performance problem; verify the same profile in another sing-box-based client and compare a speed test with TUN off.
 
