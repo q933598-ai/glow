@@ -290,7 +290,7 @@ Item {
         let command;
         if (selectedMode === "tun") {
             // A narrowly-scoped Polkit rule grants the active local wheel user
-            // permission to start/stop only glow.service without a password.
+            // permission to start/stop/restart only glow.service without a password.
             command = ["systemctl", connected ? "stop" : "start", "glow.service"];
         } else {
             command = ["systemctl", "--user", connected ? "stop" : "start", serviceName()];
