@@ -82,6 +82,8 @@ pub enum RoutingSettingsError {
     TooManyProcesses,
     #[error("process names must be non-empty, trimmed, at most 255 bytes, and contain no control characters")]
     InvalidProcessName,
+    #[error("select at least one process for an application-specific routing mode")]
+    NoProcessesSelected,
     #[error("the selected process list contains a duplicate name")]
     DuplicateProcessName,
     #[error("per-application routing is available in TUN mode, not System Proxy mode")]
@@ -92,6 +94,9 @@ impl RoutingSettings {
     pub fn validate(&self) -> Result<(), RoutingSettingsError> {
         if self.selected_processes.len() > 64 {
             return Err(RoutingSettingsError::TooManyProcesses);
+        }
+        if self.mode != RoutingMode::Global && self.selected_processes.is_empty() {
+            return Err(RoutingSettingsError::NoProcessesSelected);
         }
 
         let mut unique = HashSet::new();
