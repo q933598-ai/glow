@@ -1,5 +1,4 @@
 use std::{
-    io,
     path::PathBuf,
     process::{Command, ExitCode},
 };
@@ -64,6 +63,9 @@ enum CommandKind {
         /// Use the system profile directory and /run/glow (for systemd).
         #[arg(long)]
         system: bool,
+        /// Skip the outbound preflight check (advanced; may activate routes when the server is unreachable).
+        #[arg(long)]
+        skip_preflight: bool,
     },
     /// Validate a VLESS link and generated sing-box configuration without connecting.
     /// Omit the link to enter it securely.
@@ -123,6 +125,7 @@ fn run() -> Result<(), String> {
             mode,
             engine,
             system,
+            skip_preflight,
         } => {
             let mode: ConnectionMode = mode.into();
             if mode == ConnectionMode::Tun && effective_uid() != Some(0) {
@@ -138,7 +141,7 @@ fn run() -> Result<(), String> {
                 );
             }
 
-            match run_profile(&profile, mode, &engine, system) {
+            match run_profile(&profile, mode, &engine, system, skip_preflight) {
                 Ok(_) => println!("Glow stopped."),
                 Err(error) => return Err(error.to_string()),
             }
