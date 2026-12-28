@@ -87,7 +87,7 @@ pub enum VlessParseError {
     UnsupportedSecurity(String),
     #[error("Reality links must include the pbk public key")]
     MissingRealityPublicKey,
-    #[error("Reality short ID must be hexadecimal and at most 16 characters (8 bytes)")]
+    #[error("Reality short ID must be even-length hexadecimal and at most 16 characters (8 bytes)")]
     InvalidRealityShortId,
     #[error("unsupported VLESS transport: {0}")]
     UnsupportedTransport(String),
@@ -176,7 +176,7 @@ impl VlessProfile {
                         .filter(|value| !value.is_empty())
                         .ok_or(VlessParseError::MissingRealityPublicKey)?;
                     let short_id = param_any(&params, &["sid", "shortid"]).unwrap_or("");
-                    if short_id.len() > 16 || !short_id.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    if short_id.len() > 16 || short_id.len() % 2 != 0 || !short_id.bytes().all(|b| b.is_ascii_hexdigit()) {
                         return Err(VlessParseError::InvalidRealityShortId);
                     }
                     tls["reality"] = json!({
@@ -379,6 +379,17 @@ mod tests {
     fn rejects_reality_short_id_longer_than_eight_bytes() {
         let link = format!(
             "vless://{UUID}@edge.example.org:443?security=reality&pbk=PUBLICKEY&sid=0123456789abcdef01"
+        );
+        assert!(matches!(
+            VlessProfile::parse(&link),
+            Err(VlessParseError::InvalidRealityShortId)
+        ));
+    }
+
+    #[test]
+    fn rejects_odd_length_reality_short_id() {
+        let link = format!(
+            "vless://{UUID}@edge.example.org:443?security=reality&pbk=PUBLICKEY&sid=abcde"
         );
         assert!(matches!(
             VlessProfile::parse(&link),
