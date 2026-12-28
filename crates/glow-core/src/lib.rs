@@ -646,6 +646,41 @@ mod tests {
     }
 
     #[test]
+    fn sends_bypassed_application_dns_direct() {
+        let link = format!("vless://{UUID}@example.org:443");
+        let profile = VlessProfile::parse(&link).expect("valid VLESS link");
+        let routing = RoutingSettings {
+            mode: RoutingMode::BypassSelected,
+            selected_processes: vec!["firefox".to_owned()],
+        };
+        let config = profile
+            .sing_box_config_with_routing(ConnectionMode::Tun, &routing)
+            .expect("valid application routing settings");
+
+        assert_eq!(config["dns"]["final"], "remote");
+        assert_eq!(config["dns"]["rules"][0]["process_name"], json!(["firefox"]));
+        assert_eq!(config["dns"]["rules"][0]["server"], "local");
+    }
+
+    #[test]
+    fn sends_only_selected_application_dns_through_vpn() {
+        let link = format!("vless://{UUID}@example.org:443");
+        let profile = VlessProfile::parse(&link).expect("valid VLESS link");
+        let routing = RoutingSettings {
+            mode: RoutingMode::OnlySelected,
+            selected_processes: vec!["firefox".to_owned()],
+        };
+        let config = profile
+            .sing_box_config_with_routing(ConnectionMode::Tun, &routing)
+            .expect("valid application routing settings");
+
+        assert_eq!(config["dns"]["final"], "local");
+        assert_eq!(config["dns"]["rules"][0]["process_name"], json!(["firefox"]));
+        assert_eq!(config["dns"]["rules"][0]["server"], "remote");
+        assert_eq!(config["dns"]["rules"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
     fn rejects_invalid_application_routing_settings() {
         let link = format!("vless://{UUID}@example.org:443");
         let profile = VlessProfile::parse(&link).expect("valid VLESS link");
