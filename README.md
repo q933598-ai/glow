@@ -30,7 +30,7 @@ System Proxy profiles can be arranged into local groups. Groups are stored as pl
 
 TUN continues to use the separate system profile named `default`; it is shown as a single system entry because the current unprivileged profile-list command only lists user profiles.
 
-The popup is native QML and uses the existing Glow CLI/systemd controls. It does not create a separate desktop application window.
+The popup is native QML and uses the existing Glow CLI/systemd controls. It does not create a separate desktop application window. Its shield and server rack are custom AngelOS pixel bitmaps; text uses the shell's `PxText` font roles and native pixel-grid sizes. Surfaces use AngelOS `Theme.panel` / `Theme.panelAlt` tokens and a Wayland blur region, so their opacity follows the desktop's transparency and blur settings.
 
 ## Requirements
 
