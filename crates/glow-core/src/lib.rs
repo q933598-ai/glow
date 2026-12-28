@@ -307,6 +307,19 @@ impl VlessProfile {
                         "action": "route",
                         "server": "local",
                         "strategy": "ipv4_only"
+                    },
+                    {
+                        "domain_suffix": [
+                            "chatgpt.com",
+                            "openai.com",
+                            "oaistatic.com",
+                            "oaiusercontent.com",
+                            "openaimerge.com"
+                        ],
+                        "domain": ["challenges.cloudflare.com"],
+                        "action": "route",
+                        "server": "remote",
+                        "strategy": "ipv4_only"
                     }
                 ],
                 "final": "remote",
@@ -418,7 +431,7 @@ mod tests {
     }
 
     #[test]
-    fn routes_pinterest_direct_but_chatgpt_through_vpn() {
+    fn routes_pinterest_direct_but_chatgpt_through_vpn_with_ipv4_dns() {
         let link = format!("vless://{UUID}@example.org:443");
         let profile = VlessProfile::parse(&link).expect("valid VLESS link");
         let config = profile.sing_box_config(ConnectionMode::Tun);
@@ -432,16 +445,30 @@ mod tests {
         assert!(!direct_domains.iter().any(|domain| domain == "chatgpt.com"));
         assert!(!direct_domains.iter().any(|domain| domain == "openai.com"));
 
-        let dns_rule = &config["dns"]["rules"][0];
-        assert_eq!(dns_rule["action"], "route");
-        assert_eq!(dns_rule["server"], "local");
-        assert_eq!(dns_rule["strategy"], "ipv4_only");
-        let local_dns_domains = dns_rule["domain_suffix"]
+        let pinterest_dns = &config["dns"]["rules"][0];
+        assert_eq!(pinterest_dns["action"], "route");
+        assert_eq!(pinterest_dns["server"], "local");
+        assert_eq!(pinterest_dns["strategy"], "ipv4_only");
+        assert!(pinterest_dns["domain_suffix"]
             .as_array()
-            .expect("local DNS domain suffixes");
-        assert!(local_dns_domains.iter().any(|domain| domain == "pinterest.com"));
-        assert!(!local_dns_domains.iter().any(|domain| domain == "chatgpt.com"));
-        assert!(!local_dns_domains.iter().any(|domain| domain == "openai.com"));
+            .expect("Pinterest DNS suffixes")
+            .iter()
+            .any(|domain| domain == "pinterest.com"));
+
+        let openai_dns = &config["dns"]["rules"][1];
+        assert_eq!(openai_dns["action"], "route");
+        assert_eq!(openai_dns["server"], "remote");
+        assert_eq!(openai_dns["strategy"], "ipv4_only");
+        assert!(openai_dns["domain_suffix"]
+            .as_array()
+            .expect("OpenAI DNS suffixes")
+            .iter()
+            .any(|domain| domain == "chatgpt.com"));
+        assert!(openai_dns["domain"]
+            .as_array()
+            .expect("Cloudflare challenge domains")
+            .iter()
+            .any(|domain| domain == "challenges.cloudflare.com"));
 
         assert_eq!(config["route"]["final"], "proxy");
         assert_eq!(config["dns"]["final"], "remote");
