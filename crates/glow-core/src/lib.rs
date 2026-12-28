@@ -67,6 +67,8 @@ pub struct StatusSnapshot {
 
 #[derive(Debug, Error)]
 pub enum VlessParseError {
+    #[error("expected a complete VLESS share link starting with vless://; the copied input appears incomplete or has no URL scheme")]
+    MissingScheme,
     #[error("invalid share link: {0}")]
     Url(#[from] url::ParseError),
     #[error("only vless:// links are supported by this first connector")]
@@ -103,6 +105,11 @@ pub struct VlessProfile {
 
 impl VlessProfile {
     pub fn parse(link: &str) -> Result<Self, VlessParseError> {
+        // Clipboard managers sometimes add surrounding whitespace or a UTF-8 BOM.
+        let link = link.trim().trim_start_matches('\u{feff}').trim();
+        if !link.to_ascii_lowercase().starts_with("vless://") {
+            return Err(VlessParseError::MissingScheme);
+        }
         let url = Url::parse(link)?;
         if url.scheme() != "vless" {
             return Err(VlessParseError::UnsupportedScheme);
@@ -367,6 +374,24 @@ mod tests {
         assert_eq!(tun["inbounds"][0]["auto_redirect"], true);
         assert_eq!(proxy["inbounds"][0]["type"], "mixed");
         assert_eq!(proxy["inbounds"][0]["set_system_proxy"], true);
+    }
+
+
+    #[test]
+    fn trims_clipboard_whitespace_and_reports_missing_scheme() {
+        let link = format!("  \n vless://{UUID}@example.org:443#Home \r\n");
+        let profile = VlessProfile::parse(&link).expect("whitespace around a pasted link is harmless");
+        assert_eq!(profile.server(), "example.org");
+
+        let incomplete = format!("{UUID}@example.org:443");
+        assert!(matches!(
+            VlessProfile::parse(&incomplete),
+            Err(VlessParseError::MissingScheme)
+        ));
+        assert!(matches!(
+            VlessProfile::parse(""),
+            Err(VlessParseError::MissingScheme)
+        ));
     }
 
     #[test]
