@@ -387,14 +387,10 @@ Item {
                         border.width: 1
                         border.color: Skin.accent
 
-                        PxIcon {
+                        GlowShield {
                             anchors.centerIn: parent
-                            name: "shield"
-                            pixel: Math.max(1, Theme.u - 1)
-                            ink: Skin.text
-                            fill: Skin.accent
-                            fill2: Theme.accent2
-                            light: Theme.accent3
+                            iconPixel: Skin.px(1)
+                            tint: Skin.accent
                         }
                     }
 
@@ -1211,7 +1207,7 @@ Item {
                         text: root.selectedMode === "tun"
                             ? I18n.t("Сохранить для TUN", "Save for TUN")
                             : I18n.t("Сохранить профиль", "Save profile")
-                        icon: "save"
+                        icon: "check"
                         onClicked: root.saveProfile()
                     }
                 }
