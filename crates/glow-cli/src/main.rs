@@ -70,7 +70,7 @@ enum CommandKind {
     /// Validate a VLESS link and generated sing-box configuration without connecting.
     Validate {
         link: String,
-        #[arg(long, value_enum, default_value_t = ModeArg::Tun)]
+        #[arg(long, value_enum, default_value = "tun")]
         mode: ModeArg,
         #[arg(long, default_value = "sing-box")]
         engine: PathBuf,
