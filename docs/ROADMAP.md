@@ -14,6 +14,7 @@
 - [x] Generate sing-box configs for Linux TUN and mixed System Proxy
 - [x] Support TLS, Reality, WS, gRPC, HTTP, HTTPUpgrade and QUIC link parameters
 - [x] Store profiles with owner-only permissions
+- [x] Accept GUI profile input through stdin without putting the share link in argv
 - [x] Validate config with sing-box check
 - [x] Run sing-box from the Rust CLI
 - [x] Check outbound reachability before enabling TUN routes or desktop proxy settings
@@ -38,11 +39,12 @@
 
 ## Phase 4 — AngelOS
 
-- [ ] Connect the panel widget to daemon IPC
-- [ ] Add live shield state and compact popup controls
-- [ ] Add mode/profile selection
+- [x] Add a theme-aware shield widget and compact popup
+- [x] Add profile import through stdin and profile selection
+- [x] Add System Proxy user-unit and TUN system-service controls
+- [ ] Replace direct CLI/systemd calls with authenticated daemon IPC
 - [ ] Add the full manager window
-- [ ] Verify Pixel and Golden Gate themes
+- [ ] Verify Pixel and Golden Gate themes on a live AngelOS session
 
 ## Phase 5 — Reliability and packaging
 
