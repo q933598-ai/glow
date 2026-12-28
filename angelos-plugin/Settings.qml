@@ -41,7 +41,7 @@ Column {
         PxText {
             width: parent.width
             text: "mkdir -p ~/.config/systemd/user\ninstall -Dm644 systemd/glow-user@.service ~/.config/systemd/user/glow-user@.service\nsystemctl --user daemon-reload"
-            font: Skin.mono
+            font.family: Skin.mono
             wrapMode: Text.WordWrap
         }
         PxText {
@@ -72,7 +72,7 @@ Column {
         PxText {
             width: parent.width
             text: "sudo glow import --system --name default\nsudo install -Dm644 systemd/glow.service /etc/systemd/system/glow.service\nsudo systemctl daemon-reload"
-            font: Skin.mono
+            font.family: Skin.mono
             wrapMode: Text.WordWrap
         }
         PxText {
