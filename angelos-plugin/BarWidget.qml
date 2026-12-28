@@ -381,6 +381,60 @@ Item {
         onClicked: popup.toggle()
     }
 
+    Item {
+        id: barAura
+        anchors.centerIn: pixelButton
+        width: Skin.px(78)
+        height: Skin.px(78)
+        clip: false
+        visible: !root.mac && root.auraEnabled && root.auraActive
+
+        Rectangle {
+            id: barAuraHalo
+            width: Skin.px(34)
+            height: width
+            anchors.centerIn: parent
+            radius: width / 2
+            color: Qt.alpha(Skin.accent, 0.18)
+        }
+
+        Rectangle {
+            id: barAuraRing
+            width: Skin.px(30)
+            height: width
+            anchors.centerIn: parent
+            radius: width / 2
+            color: "transparent"
+            border.width: 1
+            border.color: Skin.accent
+            opacity: 0
+        }
+
+        SequentialAnimation {
+            running: barAura.visible
+            loops: Animation.Infinite
+            NumberAnimation {
+                target: barAuraRing
+                property: "scale"
+                from: 0.72
+                to: 1.65
+                duration: 850
+                easing.type: Easing.OutCubic
+            }
+        }
+        SequentialAnimation {
+            running: barAura.visible
+            loops: Animation.Infinite
+            NumberAnimation {
+                target: barAuraRing
+                property: "opacity"
+                from: 0.7
+                to: 0
+                duration: 850
+            }
+        }
+    }
+
     GlowShield {
         visible: !root.mac
         anchors.centerIn: pixelButton
@@ -1161,7 +1215,6 @@ Item {
                     PxButton {
                         flat: true
                         compact: true
-                        icon: "refresh-cw"
                         text: I18n.t("Перезапустить ядро", "Restart core")
                         enabled: root.connected && !root.busy
                         onClicked: root.restartCore()
@@ -1170,7 +1223,6 @@ Item {
                     PxButton {
                         flat: true
                         compact: true
-                        icon: "refresh-cw"
                         text: I18n.t("Перезапустить Glow / AngelOS", "Restart Glow / AngelOS")
                         enabled: !root.busy
                         onClicked: root.restartAngelOS()
