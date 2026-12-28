@@ -71,6 +71,11 @@ Item {
         refreshStatus();
     }
 
+    function focusImportField() {
+        if (popup.visible && showImport)
+            importFocusDelay.restart();
+    }
+
     function toggleConnection() {
         if (busy)
             return;
@@ -177,6 +182,10 @@ Item {
         icon: "shield"
         contentWidth: Skin.px(310)
         contentHeight: Skin.px(root.showImport ? 410 : 258)
+        onVisibleChanged: {
+            if (visible)
+                root.focusImportField();
+        }
 
         Column {
             anchors.fill: parent
@@ -274,7 +283,11 @@ Item {
                 text: root.showImport
                     ? I18n.t("Скрыть импорт", "Hide import")
                     : I18n.t("Добавить VLESS-профиль", "Add VLESS profile")
-                onClicked: root.showImport = !root.showImport
+                onClicked: {
+                    root.showImport = !root.showImport;
+                    if (root.showImport)
+                        root.focusImportField();
+                }
             }
 
             Column {
@@ -283,12 +296,15 @@ Item {
                 spacing: Skin.px(6)
 
                 PxField {
+                    id: profileNameField
                     width: parent.width
+                    keepFocus: true
                     text: root.newProfileName
                     placeholder: I18n.t("Имя профиля", "Profile name")
                     onEdited: root.newProfileName = text
                 }
                 PxField {
+                    id: vlessLinkField
                     width: parent.width
                     password: true
                     keepFocus: true
@@ -391,6 +407,17 @@ Item {
             } else {
                 root.lastMessage = importError.text.trim() || importOutput.text.trim() || I18n.t("Не удалось сохранить профиль.", "Could not save the profile.");
             }
+        }
+    }
+
+    // Give the PopupWindow time to become active before focusing its TextInput.
+    Timer {
+        id: importFocusDelay
+        interval: 100
+        repeat: false
+        onTriggered: {
+            if (popup.visible && root.showImport)
+                profileNameField.focusField();
         }
     }
 
