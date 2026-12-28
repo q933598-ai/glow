@@ -1,19 +1,28 @@
-# Reference unit for the future system daemon. Do not enable until the daemon,
-# account setup, IPC permissions and TTY recovery path have been implemented.
 [Unit]
-Description=Glow VPN system service
+Description=Glow VPN (TUN mode)
 Wants=network-online.target
 After=network-online.target
 Before=display-manager.service
 
 [Service]
 Type=simple
-ExecStart=/usr/lib/glow/glow-daemon
+User=root
+RuntimeDirectory=glow
+RuntimeDirectoryMode=0700
+ExecStart=/usr/bin/glow connect --system --profile default --mode tun --engine /usr/bin/sing-box
 Restart=on-failure
-RestartSec=3
+RestartSec=5
+KillMode=control-group
+TimeoutStopSec=15
 
-# The final hardening/capability set must be tested with the selected VPN engine.
-# Do not blindly run the whole application as root or grant broad capabilities.
+# sing-box needs network administration rights for the TUN interface,
+# routing and nftables auto_redirect. Keep the service independent of Niri.
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
+AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW
+NoNewPrivileges=true
+ProtectHome=true
+ProtectSystem=full
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 
 [Install]
 WantedBy=multi-user.target
