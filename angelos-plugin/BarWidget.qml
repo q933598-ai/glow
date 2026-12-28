@@ -362,12 +362,12 @@ Item {
         stderr: StdioCollector { id: importError }
         onStarted: write(root.pendingImportLink + "\n")
         onExited: exitCode => {
+            const importedName = root.pendingImportName;
             root.busy = false;
             root.pendingImportLink = "";
             root.pendingImportName = "";
             root.vlessLink = "";
             if (exitCode === 0) {
-                const importedName = root.pendingImportName;
                 root.lastMessage = I18n.t("Профиль сохранён.", "Profile saved.");
                 root.newProfileName = importedName;
                 root.chooseProfile(importedName);
