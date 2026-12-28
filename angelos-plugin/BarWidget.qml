@@ -26,6 +26,7 @@ Item {
     property string pendingImportLink: ""
     property string pendingImportName: ""
     property string lastMessage: ""
+    property var queuedPrivilegedCommand: []
 
     readonly property bool mac: Skin.mac
     readonly property bool barOpen: popup.visible
@@ -88,7 +89,22 @@ Item {
         } else {
             command = ["systemctl", "--user", connected ? "stop" : "start", serviceName()];
         }
-        actionProcess.exec(command);
+        if (selectedMode === "tun") {
+            // The AngelOS Polkit prompt is an exclusive layer-shell overlay.
+            // Close the bar popup first so it cannot retain keyboard focus in niri.
+            queuedPrivilegedCommand = command;
+            popup.visible = false;
+            authDelay.start();
+        } else {
+            actionProcess.exec(command);
+        }
+    }
+
+    function runQueuedPrivilegedCommand() {
+        const command = queuedPrivilegedCommand;
+        queuedPrivilegedCommand = [];
+        if (command.length > 0)
+            actionProcess.exec(command);
     }
 
     function saveProfile() {
@@ -375,6 +391,22 @@ Item {
             } else {
                 root.lastMessage = importError.text.trim() || importOutput.text.trim() || I18n.t("Не удалось сохранить профиль.", "Could not save the profile.");
             }
+        }
+    }
+
+    // Let the layer-shell popup unmap before pkexec opens the Polkit overlay.
+    Timer {
+        id: authDelay
+        interval: 250
+        repeat: false
+        onTriggered: root.runQueuedPrivilegedCommand()
+    }
+
+    Connections {
+        target: Shell
+        function onPolkitAskingChanged() {
+            if (Shell.polkitAsking && popup.visible)
+                popup.visible = false;
         }
     }
 
