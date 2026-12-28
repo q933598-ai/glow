@@ -1,0 +1,19 @@
+[Unit]
+Description=Glow VPN (System Proxy profile %i)
+Documentation=https://github.com/q933598-ai/glow
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/glow connect --profile %i --mode system-proxy --engine /usr/bin/sing-box
+Restart=on-failure
+RestartSec=10
+KillMode=control-group
+TimeoutStopSec=15
+NoNewPrivileges=true
+ProtectSystem=full
+PrivateTmp=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
