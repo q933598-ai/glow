@@ -297,6 +297,23 @@ impl VlessProfile {
                         "detour": "proxy"
                     }
                 ],
+                "rules": [
+                    {
+                        "domain_suffix": [
+                            "chatgpt.com",
+                            "openai.com",
+                            "oaistatic.com",
+                            "oaiusercontent.com",
+                            "openaimerge.com",
+                            "pinterest.com",
+                            "pinimg.com",
+                            "pinterestcdn.com"
+                        ],
+                        "domain": ["challenges.cloudflare.com"],
+                        "action": "route",
+                        "server": "local"
+                    }
+                ],
                 "final": "remote",
                 "strategy": "prefer_ipv4"
             },
@@ -309,6 +326,20 @@ impl VlessProfile {
                 "rules": [
                     { "action": "sniff" },
                     { "protocol": "dns", "action": "hijack-dns" },
+                    {
+                        "domain_suffix": [
+                            "chatgpt.com",
+                            "openai.com",
+                            "oaistatic.com",
+                            "oaiusercontent.com",
+                            "openaimerge.com",
+                            "pinterest.com",
+                            "pinimg.com",
+                            "pinterestcdn.com"
+                        ],
+                        "domain": ["challenges.cloudflare.com"],
+                        "outbound": "direct"
+                    },
                     { "ip_is_private": true, "outbound": "direct" }
                 ],
                 "default_domain_resolver": "local",
@@ -395,6 +426,35 @@ mod tests {
             VlessProfile::parse(&link),
             Err(VlessParseError::InvalidRealityShortId)
         ));
+    }
+
+    #[test]
+    fn routes_chatgpt_and_pinterest_direct_with_local_dns() {
+        let link = format!("vless://{UUID}@example.org:443");
+        let profile = VlessProfile::parse(&link).expect("valid VLESS link");
+        let config = profile.sing_box_config(ConnectionMode::Tun);
+
+        let direct_rule = &config["route"]["rules"][2];
+        assert_eq!(direct_rule["outbound"], "direct");
+        assert!(direct_rule["domain_suffix"]
+            .as_array()
+            .expect("domain suffixes")
+            .iter()
+            .any(|domain| domain == "chatgpt.com"));
+        assert!(direct_rule["domain_suffix"]
+            .as_array()
+            .expect("domain suffixes")
+            .iter()
+            .any(|domain| domain == "pinimg.com"));
+
+        let dns_rule = &config["dns"]["rules"][0];
+        assert_eq!(dns_rule["action"], "route");
+        assert_eq!(dns_rule["server"], "local");
+        assert!(dns_rule["domain_suffix"]
+            .as_array()
+            .expect("DNS domain suffixes")
+            .iter()
+            .any(|domain| domain == "openai.com"));
     }
 
     #[test]
