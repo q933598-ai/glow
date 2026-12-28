@@ -404,7 +404,7 @@ Item {
                         anchors.horizontalCenter: parent.horizontalCenter
                         flat: true
                         compact: true
-                        icon: "network"
+                        icon: "wifi"
                         checked: root.activePage === "servers"
                         accent: root.activePage === "servers"
                         onClicked: root.activePage = "servers"
@@ -416,7 +416,7 @@ Item {
                         anchors.horizontalCenter: parent.horizontalCenter
                         flat: true
                         compact: true
-                        icon: "settings"
+                        icon: "gear"
                         checked: root.activePage === "settings"
                         accent: root.activePage === "settings"
                         onClicked: root.activePage = "settings"
@@ -488,12 +488,10 @@ Item {
                             anchors.leftMargin: Skin.px(10)
                             anchors.rightMargin: Skin.px(8)
                             spacing: Skin.px(8)
-                            PxIcon {
-                                name: "server"
-                                pixel: Math.max(1, Theme.u - 1)
-                                ink: Skin.text
-                                fill: Skin.accent
+                            GlowServerIcon {
                                 anchors.verticalCenter: parent.verticalCenter
+                                iconPixel: Skin.px(1)
+                                tint: Skin.accent
                             }
                             Column {
                                 anchors.verticalCenter: parent.verticalCenter
@@ -584,7 +582,7 @@ Item {
                                         PxButton {
                                             compact: true
                                             flat: true
-                                            icon: "x"
+                                            icon: "close"
                                             visible: root.profileGroups.length > 1
                                             onClicked: root.removeGroup(groupDelegate.groupData.id)
                                         }
@@ -614,12 +612,10 @@ Item {
                                                     anchors.rightMargin: Skin.px(8)
                                                     spacing: Skin.px(8)
 
-                                                    PxIcon {
-                                                        name: "server"
-                                                        pixel: Math.max(1, Theme.u - 1)
-                                                        ink: Skin.text
-                                                        fill: Skin.accent
+                                                    GlowServerIcon {
                                                         anchors.verticalCenter: parent.verticalCenter
+                                                        iconPixel: Skin.px(1)
+                                                        tint: Skin.accent
                                                     }
                                                     PxText {
                                                         text: profileName
@@ -746,14 +742,10 @@ Item {
                         padding: 0
                         pixelColor: Qt.alpha(root.connected ? Skin.ok : Skin.accent, 0.14)
 
-                        PxIcon {
+                        GlowShield {
                             anchors.centerIn: parent
-                            name: "shield"
-                            pixel: Theme.u * 2
-                            ink: Skin.text
-                            fill: root.connected ? Skin.ok : Skin.accent
-                            fill2: Theme.accent2
-                            light: Theme.accent3
+                            iconPixel: Skin.px(2)
+                            tint: root.connected ? Skin.ok : Skin.accent
                         }
 
                         MouseArea {
@@ -1139,6 +1131,24 @@ Item {
             title: Skin.title("Glow")
             icon: "shield"
             onCloseClicked: root.importDialogOpen = false
+
+            Rectangle {
+                parent: importDialog.titleBar
+                x: 0
+                y: 0
+                width: Skin.px(34)
+                height: parent.height
+                color: importDialog.titleBar.color
+                z: 5
+            }
+            GlowShield {
+                parent: importDialog.titleBar
+                x: Theme.u * 3
+                anchors.verticalCenter: importDialog.titleBar.verticalCenter
+                iconPixel: Skin.px(1)
+                tint: Skin.accent
+                z: 6
+            }
 
             Column {
                 id: importColumn
