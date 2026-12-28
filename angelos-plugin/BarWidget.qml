@@ -358,111 +358,97 @@ Item {
             anchors.margins: Skin.px(10)
             spacing: Skin.px(9)
 
-            // Narrow navigation rail, kept inside the anchored AngelOS popup.
-            Rectangle {
+            // Pixel navigation rail. PxButton and PxIcon inherit the active AngelOS look.
+            SkinCard {
                 id: navRail
                 width: Skin.px(46)
                 height: parent.height
-                radius: Skin.px(11)
-                color: "#20222c"
-                border.width: 1
-                border.color: "#353849"
+                padding: 0
+                pixelColor: Theme.panelAlt
 
                 Column {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    anchors.top: parent.top
+                    anchors.fill: parent
                     anchors.topMargin: Skin.px(8)
                     spacing: Skin.px(8)
 
                     Rectangle {
                         width: Skin.px(34)
                         height: Skin.px(34)
-                        radius: Skin.px(9)
-                        color: "#393452"
-                        Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        radius: Skin.radius
+                        color: Qt.alpha(Skin.accent, 0.16)
+                        border.width: 1
+                        border.color: Skin.accent
+
+                        PxIcon {
                             anchors.centerIn: parent
-                            text: "G"
-                            color: "#d8d1ff"
-                            font.pixelSize: Skin.px(20)
-                            font.bold: true
+                            name: "shield"
+                            pixel: Math.max(1, Theme.u - 1)
+                            ink: Skin.text
+                            fill: Skin.accent
+                            fill2: Theme.accent2
+                            light: Theme.accent3
                         }
                     }
 
-                    Rectangle {
+                    PxButton {
                         width: Skin.px(34)
                         height: Skin.px(34)
-                        radius: Skin.px(9)
-                        color: root.activePage === "servers" ? "#4b426f" : "transparent"
-                        border.width: root.activePage === "servers" ? 1 : 0
-                        border.color: "#8e7bf2"
-                        PxButton {
-                            anchors.fill: parent
-                            flat: true
-                            compact: true
-                            icon: "network"
-                            checked: root.activePage === "servers"
-                            onClicked: root.activePage = "servers"
-                        }
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        flat: true
+                        compact: true
+                        icon: "network"
+                        checked: root.activePage === "servers"
+                        accent: root.activePage === "servers"
+                        onClicked: root.activePage = "servers"
                     }
 
-                    Rectangle {
+                    PxButton {
                         width: Skin.px(34)
                         height: Skin.px(34)
-                        radius: Skin.px(9)
-                        color: root.activePage === "settings" ? "#4b426f" : "transparent"
-                        border.width: root.activePage === "settings" ? 1 : 0
-                        border.color: "#8e7bf2"
-                        PxButton {
-                            anchors.fill: parent
-                            flat: true
-                            compact: true
-                            icon: "settings"
-                            checked: root.activePage === "settings"
-                            onClicked: root.activePage = "settings"
-                        }
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        flat: true
+                        compact: true
+                        icon: "settings"
+                        checked: root.activePage === "settings"
+                        accent: root.activePage === "settings"
+                        onClicked: root.activePage = "settings"
                     }
 
-                    Rectangle {
+                    PxButton {
                         width: Skin.px(34)
                         height: Skin.px(34)
-                        radius: Skin.px(9)
-                        color: root.activePage === "about" ? "#4b426f" : "transparent"
-                        border.width: root.activePage === "about" ? 1 : 0
-                        border.color: "#8e7bf2"
-                        PxButton {
-                            anchors.fill: parent
-                            flat: true
-                            compact: true
-                            icon: "info"
-                            checked: root.activePage === "about"
-                            onClicked: root.activePage = "about"
-                        }
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        flat: true
+                        compact: true
+                        icon: "info"
+                        checked: root.activePage === "about"
+                        accent: root.activePage === "about"
+                        onClicked: root.activePage = "about"
                     }
                 }
             }
 
             // Server list page: real saved profiles are grouped locally in the plugin.
-            Rectangle {
+            SkinCard {
                 id: serverPanel
                 visible: root.activePage === "servers"
                 width: Skin.px(260)
                 height: parent.height
-                radius: Skin.px(12)
-                color: "#1d2029"
-                border.width: 1
-                border.color: "#323647"
+                padding: Skin.px(9)
+                pixelColor: Theme.panelAlt
 
                 Column {
                     anchors.fill: parent
-                    anchors.margins: Skin.px(10)
                     spacing: Skin.px(7)
 
                     Row {
                         width: parent.width
                         height: Skin.px(30)
                         spacing: Skin.px(5)
-                        Text {
+                        PxText {
                             id: serversTitle
+                            kind: "title"
                             text: I18n.t("СЕРВЕРЫ", "SERVERS")
                             color: Skin.ink(root.screenName)
                             font.pixelSize: Skin.px(15)
@@ -487,37 +473,38 @@ Item {
                         visible: root.selectedMode === "tun"
                         width: parent.width
                         height: Skin.px(44)
-                        radius: Skin.px(8)
-                        color: "#292b37"
+                        radius: Skin.radius
+                        color: Theme.panel
                         border.width: 1
-                        border.color: "#7062bd"
+                        border.color: Skin.accent
                         Row {
                             anchors.fill: parent
                             anchors.leftMargin: Skin.px(10)
                             anchors.rightMargin: Skin.px(8)
                             spacing: Skin.px(8)
-                            Text {
-                                text: "▣"
-                                color: "#b9adff"
-                                font.pixelSize: Skin.px(18)
+                            PxIcon {
+                                name: "server"
+                                pixel: Math.max(1, Theme.u - 1)
+                                ink: Skin.text
+                                fill: Skin.accent
                                 anchors.verticalCenter: parent.verticalCenter
                             }
                             Column {
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: Skin.px(1)
-                                Text {
+                                PxText {
                                     text: "default"
                                     color: Skin.ink(root.screenName)
                                     font.pixelSize: Skin.px(13)
                                     font.bold: true
                                 }
-                                Text {
+                                PxText {
                                     text: I18n.t("Системный профиль TUN", "System TUN profile")
                                     color: Skin.textDim
                                     font.pixelSize: Skin.px(10)
                                 }
                             }
-                            Text {
+                            PxText {
                                 text: "●"
                                 color: root.connected ? Skin.ok : Skin.textFaint
                                 font.pixelSize: Skin.px(12)
@@ -567,7 +554,7 @@ Item {
                                             width: parent.width - Skin.px(88)
                                             height: parent.height
 
-                                            Text {
+                                            PxText {
                                                 anchors.fill: parent
                                                 text: groupDelegate.groupData.name
                                                 color: root.selectedGroupId === groupDelegate.groupData.id ? "#c9beff" : Skin.ink(root.screenName)
@@ -584,7 +571,7 @@ Item {
                                             }
                                         }
 
-                                        Text {
+                                        PxText {
                                             text: String(groupDelegate.groupData.profiles.length)
                                             color: Skin.textDim
                                             font.pixelSize: Skin.px(10)
@@ -613,10 +600,10 @@ Item {
                                                 width: parent.width - Skin.px(12)
                                                 height: Skin.px(38)
                                                 anchors.horizontalCenter: parent.horizontalCenter
-                                                radius: Skin.px(8)
-                                                color: root.selectedProfile === profileName ? "#302c47" : "#242731"
+                                                radius: Skin.radius
+                                                color: root.selectedProfile === profileName ? Qt.alpha(Skin.accent, 0.16) : Theme.panel
                                                 border.width: root.selectedProfile === profileName ? 1 : 0
-                                                border.color: "#8e7bf2"
+                                                border.color: Skin.accent
 
                                                 Row {
                                                     anchors.fill: parent
@@ -624,13 +611,14 @@ Item {
                                                     anchors.rightMargin: Skin.px(8)
                                                     spacing: Skin.px(8)
 
-                                                    Text {
-                                                        text: "▣"
-                                                        color: "#aca3d8"
-                                                        font.pixelSize: Skin.px(16)
+                                                    PxIcon {
+                                                        name: "server"
+                                                        pixel: Math.max(1, Theme.u - 1)
+                                                        ink: Skin.text
+                                                        fill: Skin.accent
                                                         anchors.verticalCenter: parent.verticalCenter
                                                     }
-                                                    Text {
+                                                    PxText {
                                                         text: profileName
                                                         color: Skin.ink(root.screenName)
                                                         font.pixelSize: Skin.px(12)
@@ -649,7 +637,7 @@ Item {
                                             }
                                         }
 
-                                        Text {
+                                        PxText {
                                             visible: groupDelegate.groupData.profiles.length === 0
                                             text: I18n.t("В этой группе пока пусто", "No servers in this group yet")
                                             color: Skin.textFaint
@@ -672,7 +660,7 @@ Item {
                         onClicked: root.createGroup()
                     }
 
-                    Text {
+                    PxText {
                         visible: root.selectedMode === "system-proxy" && root.profileNames.length === 0
                         width: parent.width
                         text: I18n.t("Добавь VLESS-ссылку кнопкой «+» выше.", "Import a VLESS link with the + button above.")
@@ -684,26 +672,24 @@ Item {
             }
 
             // Connection card, or the selected secondary page.
-            Rectangle {
+            SkinCard {
                 id: connectionPanel
                 visible: root.activePage === "servers"
                 width: parent.width - navRail.width - serverPanel.width - Skin.px(18)
                 height: parent.height
-                radius: Skin.px(12)
-                color: "#1d2029"
-                border.width: 1
-                border.color: "#323647"
+                padding: Skin.px(12)
+                pixelColor: Theme.panelAlt
 
                 Column {
                     anchors.fill: parent
-                    anchors.margins: Skin.px(14)
                     spacing: Skin.px(6)
 
                     Row {
                         width: parent.width
                         height: Skin.px(28)
-                        Text {
+                        PxText {
                             id: connectionHeading
+                            kind: "tiny"
                             text: I18n.t("ПОДКЛЮЧЕНИЕ", "CONNECTION")
                             color: Skin.textDim
                             font.pixelSize: Skin.px(11)
@@ -718,20 +704,21 @@ Item {
                             id: statusPill
                             width: statusLabel.implicitWidth + Skin.px(18)
                             height: Skin.px(24)
-                            radius: Skin.px(12)
-                            color: root.connected ? "#1f3a31" : root.busy ? "#3d3526" : "#292b36"
+                            radius: Skin.cardRadius
+                            color: root.connected ? Qt.alpha(Skin.ok, 0.16) : root.busy ? Qt.alpha(Skin.warn, 0.16) : Theme.panelAlt
                             Row {
                                 anchors.centerIn: parent
                                 spacing: Skin.px(5)
                                 Rectangle {
                                     width: Skin.px(7)
                                     height: width
-                                    radius: width / 2
+                                    radius: Skin.radius
                                     color: root.connected ? Skin.ok : root.busy ? Skin.warn : Skin.textFaint
                                     anchors.verticalCenter: parent.verticalCenter
                                 }
-                                Text {
+                                PxText {
                                     id: statusLabel
+                                    kind: "tiny"
                                     text: root.busy
                                         ? I18n.t("Выполняется", "Working")
                                         : root.connected
@@ -751,23 +738,22 @@ Item {
 
                     Item { width: 1; height: Skin.px(5) }
 
-                    Rectangle {
+                    SkinCard {
                         id: powerButton
-                        width: Skin.px(142)
-                        height: width
-                        radius: width / 2
-                        color: root.connected ? "#263d36" : "#29263a"
-                        border.width: Skin.px(2)
-                        border.color: root.connected ? "#54c58b" : "#8e7bf2"
+                        width: Skin.px(112)
+                        height: Skin.px(104)
                         anchors.horizontalCenter: parent.horizontalCenter
-                        opacity: root.busy ? 0.65 : 1
+                        padding: 0
+                        pixelColor: Qt.alpha(root.connected ? Skin.ok : Skin.accent, 0.14)
 
-                        Text {
+                        PxIcon {
                             anchors.centerIn: parent
-                            text: "⏻"
-                            color: root.connected ? "#8de0b0" : "#d8d1ff"
-                            font.pixelSize: Skin.px(62)
-                            font.bold: true
+                            name: "shield"
+                            pixel: Theme.u * 2
+                            ink: Skin.text
+                            fill: root.connected ? Skin.ok : Skin.accent
+                            fill2: Theme.accent2
+                            light: Theme.accent3
                         }
 
                         MouseArea {
@@ -778,8 +764,9 @@ Item {
                         }
                     }
 
-                    Text {
+                    PxText {
                         width: parent.width
+                        kind: "title"
                         text: root.busy
                             ? I18n.t("Подключаемся…", "Working…")
                             : root.connected
@@ -791,7 +778,7 @@ Item {
                         horizontalAlignment: Text.AlignHCenter
                     }
 
-                    Text {
+                    PxText {
                         width: parent.width
                         text: root.selectedMode === "tun"
                             ? I18n.t("Системный профиль · default", "System profile · default")
@@ -805,13 +792,13 @@ Item {
                     Rectangle {
                         width: parent.width
                         height: 1
-                        color: "#343746"
+                        color: Skin.separator
                     }
 
                     Row {
                         width: parent.width
                         height: Skin.px(28)
-                        Text {
+                        PxText {
                             id: modeCaption
                             text: I18n.t("Режим", "Mode")
                             color: Skin.textDim
@@ -822,7 +809,7 @@ Item {
                             width: Math.max(0, parent.width - modeCaption.implicitWidth - modeValue.implicitWidth)
                             height: 1
                         }
-                        Text {
+                        PxText {
                             id: modeValue
                             text: root.selectedMode === "tun" ? "TUN" : "System Proxy"
                             color: Skin.ink(root.screenName)
@@ -832,7 +819,7 @@ Item {
                         }
                     }
 
-                    Text {
+                    PxText {
                         visible: root.connected
                         width: parent.width
                         text: I18n.t(
@@ -855,28 +842,26 @@ Item {
                 }
             }
 
-            Rectangle {
+            SkinCard {
                 visible: root.activePage === "settings"
                 width: parent.width - navRail.width - Skin.px(9)
                 height: parent.height
-                radius: Skin.px(12)
-                color: "#1d2029"
-                border.width: 1
-                border.color: "#323647"
+                padding: Skin.px(14)
+                pixelColor: Theme.panelAlt
 
                 Column {
                     anchors.fill: parent
-                    anchors.margins: Skin.px(18)
                     spacing: Skin.px(12)
 
-                    Text {
+                    PxText {
+                        kind: "title"
                         text: I18n.t("Настройки", "Settings")
                         color: Skin.ink(root.screenName)
                         font.pixelSize: Skin.px(20)
                         font.bold: true
                     }
 
-                    Text {
+                    PxText {
                         text: I18n.t("Режим подключения", "Connection mode")
                         color: Skin.ink(root.screenName)
                         font.pixelSize: Skin.px(13)
@@ -896,12 +881,12 @@ Item {
 
                     Rectangle {
                         width: parent.width
-                        radius: Skin.px(9)
-                        color: "#262934"
+                        radius: Skin.radius
+                        color: Theme.panel
                         border.width: 1
-                        border.color: "#35394a"
+                        border.color: Theme.edge
                         height: modeDescription.implicitHeight + Skin.px(22)
-                        Text {
+                        PxText {
                             id: modeDescription
                             anchors.fill: parent
                             anchors.margins: Skin.px(11)
@@ -920,7 +905,7 @@ Item {
                         }
                     }
 
-                    Text {
+                    PxText {
                         text: I18n.t("Профиль", "Profile")
                         color: Skin.ink(root.screenName)
                         font.pixelSize: Skin.px(13)
@@ -956,33 +941,32 @@ Item {
                 }
             }
 
-            Rectangle {
+            SkinCard {
                 visible: root.activePage === "about"
                 width: parent.width - navRail.width - Skin.px(9)
                 height: parent.height
-                radius: Skin.px(12)
-                color: "#1d2029"
-                border.width: 1
-                border.color: "#323647"
+                padding: Skin.px(14)
+                pixelColor: Theme.panelAlt
 
                 Column {
                     anchors.fill: parent
-                    anchors.margins: Skin.px(18)
                     spacing: Skin.px(10)
 
-                    Text {
+                    PxText {
+                        kind: "big"
                         text: "Glow"
                         color: Skin.ink(root.screenName)
                         font.pixelSize: Skin.px(24)
                         font.bold: true
                     }
-                    Text {
+                    PxText {
+                        kind: "body"
                         text: I18n.t("VPN для AngelOS", "VPN for AngelOS")
                         color: Skin.textDim
                         font.pixelSize: Skin.px(13)
                     }
-                    Rectangle { width: parent.width; height: 1; color: "#343746" }
-                    Text {
+                    Rectangle { width: parent.width; height: 1; color: Skin.separator }
+                    PxText {
                         text: I18n.t(
                             "Нативный плагин Quickshell. Rust управляет профилями и sing-box, а этот popup отвечает за интерфейс.",
                             "A native Quickshell plugin. Rust manages profiles and sing-box; this popup provides the interface."
@@ -991,7 +975,8 @@ Item {
                         font.pixelSize: Skin.px(12)
                         wrapMode: Text.WordWrap
                     }
-                    Text {
+                    PxText {
+                        kind: "tiny"
                         text: "AngelOS · Quickshell · sing-box"
                         color: Skin.textFaint
                         font.pixelSize: Skin.px(10)
