@@ -3,49 +3,52 @@
 ## Phase 0 — Project foundation
 
 - [x] Rust workspace and crate boundaries
-- [x] Initial engine-neutral domain types
-- [x] Initial versioned IPC message types
+- [x] Engine-neutral domain types
+- [x] Versioned IPC message types
 - [x] AngelOS plugin manifest and UI skeleton
-- [ ] Choose project license
-- [ ] Verify and select VPN engine
+- [x] Select sing-box as the first external engine
 
-## Phase 1 — Daemon and TTY
+## Phase 1 — First real connection
 
-- [ ] Implement local IPC transport and permissions
-- [ ] Implement daemon status and lifecycle
-- [ ] Implement glow status, glow on, glow off
-- [ ] Add robust logs and glow doctor
-- [ ] Add a recoverable systemd service
+- [x] Parse individual VLESS share links
+- [x] Generate sing-box configs for Linux TUN and mixed System Proxy
+- [x] Support TLS, Reality, WS, gRPC, HTTP, HTTPUpgrade and QUIC link parameters
+- [x] Store profiles with owner-only permissions
+- [x] Validate config with sing-box check
+- [x] Run sing-box from the Rust CLI
+- [x] Add TUN systemd boot service template
+- [ ] Verify on a real CachyOS/Arch machine with a real VLESS test profile
+- [ ] Add VMess, Trojan and Shadowsocks links
 
-## Phase 2 — Profiles and subscriptions
+## Phase 2 — Daemon and IPC
 
-- [ ] Parse individual share links
+- [ ] Run a persistent system daemon with a Unix socket
+- [ ] Add socket permissions and user authorization
+- [ ] Implement live status, connect, disconnect and mode requests
+- [ ] Add a bounded reconnect policy and network-online handling
+- [ ] Add health checks so process-alive is not confused with a working tunnel
+
+## Phase 3 — Profiles and subscriptions
+
 - [ ] Parse subscription URLs
-- [ ] Securely store secrets
 - [ ] Refresh subscriptions safely
 - [ ] Add profile selection and latency checks
-
-## Phase 3 — Networking
-
-- [ ] Verify engine compatibility and license
-- [ ] Implement TUN mode
-- [ ] Implement System Proxy mode
-- [ ] Handle DNS, IPv4/IPv6 and route rollback
-- [ ] Test Fail Open and TTY recovery
-- [ ] Consider opt-in Kill Switch only after recovery tests
+- [ ] Securely store subscription credentials
 
 ## Phase 4 — AngelOS
 
-- [ ] Implement live daemon status in the panel
-- [ ] Add shield state indicator and compact popup
+- [ ] Connect the panel widget to daemon IPC
+- [ ] Add live shield state and compact popup controls
 - [ ] Add mode/profile selection
-- [ ] Add plugin settings page
-- [ ] Add full manager window
+- [ ] Add the full manager window
 - [ ] Verify Pixel and Golden Gate themes
 
-## Phase 5 — Packaging
+## Phase 5 — Reliability and packaging
 
-- [ ] Arch/CachyOS package
-- [ ] Installer and clean uninstaller
-- [ ] Upgrade/migration behavior
-- [ ] Documentation and release checks
+- [ ] Test DNS, IPv4/IPv6, LAN routes and route rollback
+- [ ] Test reboot, network loss and daemon crash recovery
+- [ ] Test TTY recovery
+- [ ] Consider opt-in Kill Switch only after recovery tests
+- [ ] Arch/CachyOS package and installer
+- [ ] Uninstaller and upgrade/migration behavior
+- [ ] Choose project license
