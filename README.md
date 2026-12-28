@@ -51,27 +51,29 @@ First check that sing-box is installed:
 sing-box version
 \`\`\`
 
-Validate a VLESS link without connecting:
+Validate a VLESS link without connecting (the link is entered with terminal echo disabled):
 
 \`\`\`bash
-glow validate 'vless://UUID@server.example:443?security=tls&sni=server.example#My%20Server' --mode tun
+glow validate --mode tun
 \`\`\`
 
-Start TUN mode (requires root):
+Save a profile using the hidden prompt, then start TUN mode (requires root):
 
 \`\`\`bash
-sudo glow connect --link 'vless://UUID@server.example:443?security=tls&sni=server.example#My%20Server' --mode tun
+sudo glow import --system --name test
+sudo glow connect --system --profile test --mode tun
 \`\`\`
 
 Press \`Ctrl+C\` to stop the foreground connection.
 
-Start System Proxy from the logged-in desktop session (do **not** use sudo):
+For System Proxy, save a user profile and start it from the logged-in desktop session (do **not** use sudo):
 
 \`\`\`bash
-glow connect --link 'vless://UUID@server.example:443?security=tls&sni=server.example#My%20Server' --mode system-proxy
+glow import --name default
+glow connect --profile default --mode system-proxy
 \`\`\`
 
-The example UUID and hostname are placeholders. Replace them with a real VLESS link from your provider. Never publish your real link.
+Glow asks for the VLESS link with terminal echo disabled when it is omitted from `import` or `validate`. This avoids putting the secret link in shell history and the process argument list. Never publish your real link.
 
 ## Save a profile
 
@@ -121,9 +123,9 @@ TUN is the mode used by the system boot service. System Proxy is session-scoped 
 \`\`\`text
 glow doctor
 glow validate <vless-link> [--mode tun|system-proxy]
-glow import <vless-link> [--name default] [--system] [--force]
+glow import [vless-link] [--name default] [--system] [--force]
 glow profiles [--system]
-glow connect [--link <vless-link>] [--profile default] [--mode tun|system-proxy]
+glow connect [--profile default] [--mode tun|system-proxy]
 glow status
 glow stop
 \`\`\`
