@@ -1,50 +1,77 @@
 # Architecture
 
-## Component boundaries
+## Current connection path
 
-### glow-core
+\`\`\`text
+VLESS share link
+      │
+      ▼
+glow-core (Rust)
+  URL parsing · TLS/Reality · transports · config generation
+      │
+      ▼
+glow-daemon (Rust library)
+  private config file · sing-box check · child process lifecycle
+      │
+      ▼
+sing-box (external engine)
+      │
+      ├── TUN inbound (auto_route + auto_redirect)
+      └── mixed HTTP/SOCKS inbound (set_system_proxy)
+\`\`\`
 
-Owns stable domain concepts: connection mode, connection state, profile metadata, non-secret application settings, and engine-neutral errors. It must not depend on Quickshell or a specific VPN engine.
+## Engine
 
-### glow-ipc
+The initial engine is the external \`sing-box\` executable. Glow deliberately keeps the engine out of the Rust dependency graph: the project owns profile parsing, secrets, process supervision, CLI and later IPC; sing-box implements the protocol and packet engine.
 
-Defines a versioned request/response protocol for local control. The transport is planned to be a Unix-domain socket or D-Bus. Authentication/authorization and socket ownership must be decided before privileged operations are implemented.
+The first connector supports individual VLESS links. Unsupported protocols/transports fail with an explicit error rather than silently dropping parameters.
 
-### glow-daemon
+## VLESS mapping
 
-Runs as a system service. It owns profile activation, subscription refresh, engine lifecycle, network changes, status reporting, logs and recovery. It must not require a graphical session.
+- URI authority: UUID, server host and explicit port.
+- \`security=tls\`: sing-box TLS outbound.
+- \`security=reality\`: TLS Reality outbound with \`pbk\` and \`sid\`.
+- \`sni\`, \`alpn\`, \`fp\`, \`allowInsecure\`: TLS options.
+- \`flow\`: VLESS flow (for example \`xtls-rprx-vision\`).
+- \`type=ws/grpc/http/httpupgrade/quic\`: matching sing-box transport.
+- \`host\`, \`path\`, \`serviceName\`: transport parameters.
 
-### glow-cli
+## Modes
 
-Provides status, connect, disconnect, mode, profiles, subscription refresh and autostart commands. It communicates with the daemon; it must not manipulate routes independently.
+### TUN
 
-### angelos-plugin
+The generated Linux TUN inbound uses an interface named \`glow0\`, IPv4/IPv6 interface addresses, \`auto_route\`, \`strict_route\` and \`auto_redirect\`. \`route.auto_detect_interface\` prevents the proxy's own outbound connection from looping back into the tunnel. Private/LAN destinations are routed directly; other traffic uses the VLESS outbound.
 
-A Quickshell plugin written in QML because AngelOS exposes its panel and popup plugin points through QML. It displays the daemon's state and sends user actions over the local IPC boundary. It is not responsible for VPN work.
+TUN requires \`/dev/net/tun\` and network-administration privileges. The provided systemd unit runs the TUN process in a system service before graphical login.
 
-## Connection lifecycle
+### System Proxy
 
-1. systemd starts the daemon during boot.
-2. The daemon loads non-secret settings and the selected profile.
-3. It waits for the network to become usable, then attempts connection if autoconnect is enabled.
-4. The selected engine reports readiness; only then does Glow publish Connected.
-5. The panel plugin queries/subscribes to status when the desktop session appears.
-6. If Quickshell or Niri exits, the daemon and tunnel remain independent.
-7. A manual TTY disconnect updates the persistent desired state so autoconnect does not immediately undo the user's action during the same boot.
+The generated mixed inbound listens only on \`127.0.0.1:2080\` and enables sing-box \`set_system_proxy\`. This mode is intended to be launched by the logged-in user so the desktop session's proxy settings can be changed and restored. Some applications do not honor system proxy settings and may bypass it.
 
-## Failure policy
+## Profiles and secrets
 
-The initial default is Fail Open. Connection failure must leave the ordinary network usable, report a clear error and retry according to bounded backoff. Kill Switch is a separate opt-in feature with explicit firewall state, boot recovery and TTY disable instructions.
+- User profiles: \`$XDG_CONFIG_HOME/glow/profiles/<name>.vless\` or \`~/.config/glow/profiles/<name>.vless\`.
+- System profiles: \`/etc/glow/profiles/<name>.vless\`.
+- Profile names are restricted to ASCII letters, digits, hyphens and underscores.
+- Profile files are mode \`0600\`; profile directories are mode \`0700\`.
+- Generated engine config lives in a private temporary directory or \`/run/glow\`, also mode \`0600\`.
 
-## VPN engine decision
+The VLESS URL itself is never logged by Glow.
 
-No engine is selected in this scaffold. A candidate must be tested for:
+## Boot behavior
 
-- VLESS, VMess, Trojan and Shadowsocks coverage required by target subscription links;
-- Reality/XTLS and UDP support where applicable;
-- TUN mode on Linux, route/DNS handling and IPv6 behavior;
-- subscription parsing and update behavior;
-- maintainership, release cadence, license and auditability;
-- running as a supervised child process or a Rust library without weakening daemon isolation.
+The systemd unit runs:
 
-Glow's own domain model and IPC must remain engine-neutral.
+\`\`\`text
+glow connect --system --profile default --mode tun
+\`\`\`
+
+This is a supervised foreground process. systemd owns its process group and restarts it if sing-box exits unexpectedly. It does not depend on Niri, Quickshell or a user login.
+
+## Planned IPC
+
+The existing \`glow-ipc\` crate defines versioned messages, but a Unix socket transport and authorization are not implemented yet. Until that is done, the AngelOS plugin is a visual skeleton and cannot control the VPN.
+
+## Failure behavior
+
+The first MVP does not install a Kill Switch or persistent firewall block rules. It relies on sing-box to remove its TUN routes/nftables state on normal shutdown. A hard crash/reboot path must be tested before adding any firewall policy. Kill Switch remains opt-in and out of scope until TTY recovery exists.
