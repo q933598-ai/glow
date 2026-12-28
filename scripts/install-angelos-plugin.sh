@@ -23,8 +23,8 @@ fi
 printf 'Installed Glow plugin to %s\n' "$DEST"
 
 if command -v qs >/dev/null 2>&1; then
-  if qs -c angelos ipc call angelos plugins; then
-    printf 'AngelOS plugin registry refreshed.\n'
+  if qs -c angelos ipc call angelos reload; then
+    printf 'AngelOS shell reloaded; plugin registry will be rescanned.\n'
   else
     printf 'Files are installed, but the running AngelOS shell could not be reached.\n'
     printf 'Reload Quickshell or log out and back in to rescan plugins.\n'
