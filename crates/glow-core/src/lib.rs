@@ -373,18 +373,69 @@ impl VlessProfile {
             }
         }
 
-        // In an explicit per-app bypass rule, the process rule takes precedence
-        // over these service-specific domain routes.
-        route_rules.push(json!({
-            "domain_suffix": [
-                "pinterest.com",
-                "pinterest.net",
-                "pinimg.com",
-                "pinterestcdn.com"
-            ],
-            "outbound": "proxy"
-        }));
+        // Keep the existing service-specific routes for global and bypass modes.
+        // In OnlySelected mode, unselected applications must remain direct.
+        if routing.mode != RoutingMode::OnlySelected {
+            route_rules.push(json!({
+                "domain_suffix": [
+                    "pinterest.com",
+                    "pinterest.net",
+                    "pinimg.com",
+                    "pinterestcdn.com"
+                ],
+                "outbound": "proxy"
+            }));
+        }
 
+        let mut dns_rules = Vec::new();
+        let process_dns_server = match routing.mode {
+            RoutingMode::Global => None,
+            RoutingMode::BypassSelected => Some("local"),
+            RoutingMode::OnlySelected => Some("remote"),
+        };
+        if let Some(server) = process_dns_server {
+            if !routing.selected_processes.is_empty() {
+                dns_rules.push(json!({
+                    "process_name": routing.selected_processes,
+                    "action": "route",
+                    "server": server,
+                    "strategy": "ipv4_only"
+                }));
+            }
+        }
+
+        // Preserve the established service DNS routing outside OnlySelected mode.
+        if routing.mode != RoutingMode::OnlySelected {
+            dns_rules.push(json!({
+                "domain_suffix": [
+                    "pinterest.com",
+                    "pinterest.net",
+                    "pinimg.com",
+                    "pinterestcdn.com"
+                ],
+                "action": "route",
+                "server": "remote",
+                "strategy": "ipv4_only"
+            }));
+            dns_rules.push(json!({
+                "domain_suffix": [
+                    "chatgpt.com",
+                    "openai.com",
+                    "oaistatic.com",
+                    "oaiusercontent.com",
+                    "openaimerge.com"
+                ],
+                "domain": ["challenges.cloudflare.com"],
+                "action": "route",
+                "server": "remote",
+                "strategy": "ipv4_only"
+            }));
+        }
+
+        let dns_final = match routing.mode {
+            RoutingMode::OnlySelected => "local",
+            RoutingMode::Global | RoutingMode::BypassSelected => "remote",
+        };
         let final_outbound = match routing.mode {
             RoutingMode::OnlySelected => "direct",
             RoutingMode::Global | RoutingMode::BypassSelected => "proxy",
@@ -410,33 +461,8 @@ impl VlessProfile {
                         "detour": "proxy"
                     }
                 ],
-                "rules": [
-                    {
-                        "domain_suffix": [
-                            "pinterest.com",
-                            "pinterest.net",
-                            "pinimg.com",
-                            "pinterestcdn.com"
-                        ],
-                        "action": "route",
-                        "server": "remote",
-                        "strategy": "ipv4_only"
-                    },
-                    {
-                        "domain_suffix": [
-                            "chatgpt.com",
-                            "openai.com",
-                            "oaistatic.com",
-                            "oaiusercontent.com",
-                            "openaimerge.com"
-                        ],
-                        "domain": ["challenges.cloudflare.com"],
-                        "action": "route",
-                        "server": "remote",
-                        "strategy": "ipv4_only"
-                    }
-                ],
-                "final": "remote",
+                "rules": dns_rules,
+                "final": dns_final,
                 "strategy": "ipv4_only"
             },
             "inbounds": [inbound],
