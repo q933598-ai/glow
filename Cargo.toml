@@ -15,4 +15,8 @@ repository = "https://github.com/q933598-ai/glow"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 thiserror = "2"
+url = "2"
+percent-encoding = "2"
+uuid = "1"
