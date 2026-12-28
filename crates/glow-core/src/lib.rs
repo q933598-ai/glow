@@ -336,9 +336,7 @@ impl VlessProfile {
                     { "protocol": "dns", "action": "hijack-dns" },
                     {
                         "domain_suffix": [
-                            "pinterest.com",
-                            "pinimg.com",
-                            "pinterestcdn.com"
+                            "pinterest.com"
                         ],
                         "outbound": "direct"
                     },
@@ -441,7 +439,9 @@ mod tests {
         let direct_domains = direct_rule["domain_suffix"]
             .as_array()
             .expect("direct domain suffixes");
-        assert!(direct_domains.iter().any(|domain| domain == "pinimg.com"));
+        assert!(direct_domains.iter().any(|domain| domain == "pinterest.com"));
+        assert!(!direct_domains.iter().any(|domain| domain == "pinimg.com"));
+        assert!(!direct_domains.iter().any(|domain| domain == "pinterestcdn.com"));
         assert!(!direct_domains.iter().any(|domain| domain == "chatgpt.com"));
         assert!(!direct_domains.iter().any(|domain| domain == "openai.com"));
 
