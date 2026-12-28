@@ -8,7 +8,7 @@
 - [x] AngelOS plugin manifest and UI skeleton
 - [x] Select sing-box as the first external engine
 
-## Phase 1 — First real connection
+## Phase 1 — First VLESS connection
 
 - [x] Parse individual VLESS share links
 - [x] Generate sing-box configs for Linux TUN and mixed System Proxy
@@ -16,6 +16,7 @@
 - [x] Store profiles with owner-only permissions
 - [x] Validate config with sing-box check
 - [x] Run sing-box from the Rust CLI
+- [x] Check outbound reachability before enabling TUN routes or desktop proxy settings
 - [x] Add TUN systemd boot service template
 - [ ] Verify on a real CachyOS/Arch machine with a real VLESS test profile
 - [ ] Add VMess, Trojan and Shadowsocks links
@@ -26,7 +27,7 @@
 - [ ] Add socket permissions and user authorization
 - [ ] Implement live status, connect, disconnect and mode requests
 - [ ] Add a bounded reconnect policy and network-online handling
-- [ ] Add health checks so process-alive is not confused with a working tunnel
+- [ ] Add continuous health checks so process-alive is not confused with a working tunnel
 
 ## Phase 3 — Profiles and subscriptions
 
