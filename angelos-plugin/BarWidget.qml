@@ -1,4 +1,6 @@
 import QtQuick
+import Quickshell
+import Quickshell.Wayland
 import Quickshell.Io
 import qs.config
 import qs.services
@@ -20,7 +22,7 @@ Item {
     property bool connected: false
     property bool statusKnown: false
     property bool busy: false
-    property bool showImport: false
+    property bool importDialogOpen: false
     property string newProfileName: "default"
     property string vlessLink: ""
     property string pendingImportLink: ""
@@ -71,9 +73,11 @@ Item {
         refreshStatus();
     }
 
-    function focusImportField() {
-        if (popup.visible && showImport)
-            importFocusDelay.restart();
+    function openImportDialog() {
+        // PopupWindow is an xdg_popup; it is not a reliable keyboard-input surface
+        // for text fields on every Wayland compositor. Move editing to a layer overlay.
+        popup.visible = false;
+        importOpenDelay.restart();
     }
 
     function toggleConnection() {
@@ -181,11 +185,7 @@ Item {
         title: Skin.title("glow")
         icon: "shield"
         contentWidth: Skin.px(310)
-        contentHeight: Skin.px(root.showImport ? 410 : 258)
-        onVisibleChanged: {
-            if (visible)
-                root.focusImportField();
-        }
+        contentHeight: Skin.px(258)
 
         Column {
             anchors.fill: parent
@@ -280,62 +280,15 @@ Item {
                 flat: true
                 compact: true
                 icon: root.showImport ? "chevron-up" : "plus"
-                text: root.showImport
-                    ? I18n.t("Скрыть импорт", "Hide import")
-                    : I18n.t("Добавить VLESS-профиль", "Add VLESS profile")
-                onClicked: {
-                    root.showImport = !root.showImport;
-                    if (root.showImport)
-                        root.focusImportField();
-                }
-            }
-
-            Column {
-                width: parent.width
-                visible: root.showImport
-                spacing: Skin.px(6)
-
-                PxField {
-                    id: profileNameField
-                    width: parent.width
-                    keepFocus: true
-                    text: root.newProfileName
-                    placeholder: I18n.t("Имя профиля", "Profile name")
-                    onEdited: root.newProfileName = text
-                }
-                PxField {
-                    id: vlessLinkField
-                    width: parent.width
-                    password: true
-                    keepFocus: true
-                    text: root.vlessLink
-                    placeholder: I18n.t("VLESS-ссылка (скрытый ввод)", "VLESS link (hidden)")
-                    onEdited: root.vlessLink = text
-                }
-                PxButton {
-                    width: parent.width
-                    compact: true
-                    accent: true
-                    enabled: !root.busy
-                    text: I18n.t("Сохранить профиль", "Save profile")
-                    icon: "save"
-                    onClicked: root.saveProfile()
-                }
-                PxText {
-                    width: parent.width
-                    visible: root.lastMessage !== ""
-                    text: root.lastMessage
-                    color: root.lastMessage.indexOf("Saved profile") >= 0 || root.lastMessage.indexOf("сохранён") >= 0 ? Skin.ok : Skin.textDim
-                    kind: "tiny"
-                    wrapMode: Text.WordWrap
-                }
+                text: I18n.t("Добавить VLESS-профиль", "Add VLESS profile")
+                onClicked: root.openImportDialog()
             }
 
             PxText {
                 width: parent.width
-                visible: !root.showImport && root.lastMessage !== ""
+                visible: root.lastMessage !== ""
                 text: root.lastMessage
-                color: Skin.textDim
+                color: root.lastMessage.indexOf("Saved profile") >= 0 || root.lastMessage.indexOf("сохранён") >= 0 ? Skin.ok : Skin.textDim
                 kind: "tiny"
                 wrapMode: Text.WordWrap
             }
@@ -410,14 +363,103 @@ Item {
         }
     }
 
-    // Give the PopupWindow time to become active before focusing its TextInput.
+    // Let the xdg_popup disappear before opening the keyboard-focused layer overlay.
     Timer {
-        id: importFocusDelay
+        id: importOpenDelay
         interval: 100
         repeat: false
-        onTriggered: {
-            if (popup.visible && root.showImport)
-                profileNameField.focusField();
+        onTriggered: root.importDialogOpen = true
+    }
+
+    // Dedicated layer-shell dialog: unlike BarPopup's xdg_popup, this window can
+    // explicitly request exclusive keyboard focus for text entry in niri/wlroots.
+    PanelWindow {
+        id: importWindow
+        screen: root.barWindow && root.barWindow.screen ? root.barWindow.screen : null
+        visible: root.importDialogOpen
+        anchors {
+            top: true
+            bottom: true
+            left: true
+            right: true
+        }
+        exclusionMode: ExclusionMode.Ignore
+        color: "#66000000"
+        WlrLayershell.namespace: "glow-import"
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.keyboardFocus: visible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+
+        onVisibleChanged: {
+            if (visible)
+                Qt.callLater(() => profileNameField.focusField());
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            onClicked: root.importDialogOpen = false
+        }
+
+        PxWindow {
+            id: importDialog
+            anchors.centerIn: parent
+            width: Skin.px(330)
+            height: titleHeight + importColumn.implicitHeight + Skin.px(24)
+            title: Skin.title("Glow")
+            icon: "shield"
+            onCloseClicked: root.importDialogOpen = false
+
+            Column {
+                id: importColumn
+                width: parent.width
+                spacing: Skin.px(7)
+
+                PxText {
+                    width: parent.width
+                    text: I18n.t("Добавить VLESS-профиль", "Add a VLESS profile")
+                    kind: "title"
+                }
+                PxField {
+                    id: profileNameField
+                    width: parent.width
+                    keepFocus: true
+                    text: root.newProfileName
+                    placeholder: I18n.t("Имя профиля", "Profile name")
+                    onEdited: root.newProfileName = text
+                }
+                PxField {
+                    id: vlessLinkField
+                    width: parent.width
+                    password: true
+                    keepFocus: true
+                    text: root.vlessLink
+                    placeholder: I18n.t("VLESS-ссылка (скрытый ввод)", "VLESS link (hidden)")
+                    onEdited: root.vlessLink = text
+                }
+                PxText {
+                    width: parent.width
+                    visible: root.lastMessage !== ""
+                    text: root.lastMessage
+                    color: root.lastMessage.indexOf("сохранён") >= 0 || root.lastMessage.indexOf("Saved profile") >= 0 ? Skin.ok : Skin.textDim
+                    kind: "tiny"
+                    wrapMode: Text.WordWrap
+                }
+                Row {
+                    width: parent.width
+                    spacing: Skin.px(6)
+                    PxButton {
+                        text: I18n.t("Отмена", "Cancel")
+                        onClicked: root.importDialogOpen = false
+                    }
+                    PxButton {
+                        width: parent.width - Skin.px(90)
+                        accent: true
+                        enabled: !root.busy
+                        text: I18n.t("Сохранить профиль", "Save profile")
+                        icon: "save"
+                        onClicked: root.saveProfile()
+                    }
+                }
+            }
         }
     }
 
