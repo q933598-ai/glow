@@ -100,7 +100,7 @@ Item {
             source = [];
 
         let normalized = [];
-        let assigned = {};
+        let assigned = [];
         for (let i = 0; i < source.length; i++) {
             const item = source[i];
             if (!item || typeof item.id !== "string" || typeof item.name !== "string")
@@ -112,9 +112,9 @@ Item {
                     const name = item.profiles[j];
                     if (typeof name === "string"
                             && root.profileNames.indexOf(name) >= 0
-                            && !assigned[name]) {
+                            && assigned.indexOf(name) < 0) {
                         names.push(name);
-                        assigned[name] = true;
+                        assigned.push(name);
                     }
                 }
             }
@@ -132,9 +132,9 @@ Item {
         // Profiles imported before groups existed are assigned to the first group.
         for (let i = 0; i < root.profileNames.length; i++) {
             const name = root.profileNames[i];
-            if (!assigned[name]) {
+            if (assigned.indexOf(name) < 0) {
                 normalized[0].profiles.push(name);
-                assigned[name] = true;
+                assigned.push(name);
             }
         }
 
