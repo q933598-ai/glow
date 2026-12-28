@@ -279,7 +279,7 @@ Item {
                 width: parent.width
                 flat: true
                 compact: true
-                icon: root.showImport ? "chevron-up" : "plus"
+                icon: "plus"
                 text: I18n.t("Добавить VLESS-профиль", "Add VLESS profile")
                 onClicked: root.openImportDialog()
             }
