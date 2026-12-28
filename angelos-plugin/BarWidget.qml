@@ -30,6 +30,11 @@ Item {
     property string pendingImportName: ""
     property string lastMessage: ""
     property var queuedPrivilegedCommand: []
+    property string activePage: "servers"
+    property var profileGroups: []
+    property var collapsedGroups: []
+    property string selectedGroupId: plugin ? plugin.get("selected_group", "main") : "main"
+    property bool groupsInitialized: false
 
     readonly property bool mac: Skin.mac
     readonly property bool barOpen: popup.visible
@@ -72,6 +77,156 @@ Item {
         selectedProfile = value;
         savePreference("profile", value);
         refreshStatus();
+    }
+
+    function persistGroups() {
+        savePreference("profile_groups_json", JSON.stringify(profileGroups));
+    }
+
+    function reconcileGroups() {
+        let source = profileGroups;
+        if (!groupsInitialized) {
+            source = [];
+            const stored = plugin ? plugin.get("profile_groups_json", "") : "";
+            try {
+                if (typeof stored === "string" && stored.length > 0)
+                    source = JSON.parse(stored);
+            } catch (error) {
+                source = [];
+            }
+        }
+
+        if (!Array.isArray(source))
+            source = [];
+
+        let normalized = [];
+        let assigned = {};
+        for (let i = 0; i < source.length; i++) {
+            const item = source[i];
+            if (!item || typeof item.id !== "string" || typeof item.name !== "string")
+                continue;
+
+            let names = [];
+            if (Array.isArray(item.profiles)) {
+                for (let j = 0; j < item.profiles.length; j++) {
+                    const name = item.profiles[j];
+                    if (typeof name === "string"
+                            && root.profileNames.indexOf(name) >= 0
+                            && !assigned[name]) {
+                        names.push(name);
+                        assigned[name] = true;
+                    }
+                }
+            }
+            normalized.push({ id: item.id, name: item.name, profiles: names });
+        }
+
+        if (normalized.length === 0) {
+            normalized.push({
+                id: "main",
+                name: I18n.t("Группа 1", "Group 1"),
+                profiles: []
+            });
+        }
+
+        // Profiles imported before groups existed are assigned to the first group.
+        for (let i = 0; i < root.profileNames.length; i++) {
+            const name = root.profileNames[i];
+            if (!assigned[name]) {
+                normalized[0].profiles.push(name);
+                assigned[name] = true;
+            }
+        }
+
+        profileGroups = normalized;
+        groupsInitialized = true;
+
+        let selectedExists = false;
+        for (let i = 0; i < profileGroups.length; i++) {
+            if (profileGroups[i].id === selectedGroupId)
+                selectedExists = true;
+        }
+        if (!selectedExists) {
+            selectedGroupId = profileGroups[0].id;
+            savePreference("selected_group", selectedGroupId);
+        }
+
+        persistGroups();
+    }
+
+    function profilesForGroup(groupId) {
+        for (let i = 0; i < profileGroups.length; i++) {
+            if (profileGroups[i].id === groupId)
+                return profileGroups[i].profiles;
+        }
+        return [];
+    }
+
+    function isGroupCollapsed(groupId) {
+        return collapsedGroups.indexOf(groupId) >= 0;
+    }
+
+    function toggleGroup(groupId) {
+        let next = collapsedGroups.slice();
+        const index = next.indexOf(groupId);
+        if (index >= 0)
+            next.splice(index, 1);
+        else
+            next.push(groupId);
+        collapsedGroups = next;
+    }
+
+    function chooseGroup(groupId) {
+        selectedGroupId = groupId;
+        savePreference("selected_group", groupId);
+    }
+
+    function createGroup() {
+        const id = "group-" + Date.now();
+        const next = profileGroups.slice();
+        next.push({
+            id: id,
+            name: I18n.t("Группа ", "Group ") + next.length + 1,
+            profiles: []
+        });
+        profileGroups = next;
+        chooseGroup(id);
+        persistGroups();
+    }
+
+    function removeGroup(groupId) {
+        if (profileGroups.length <= 1)
+            return;
+
+        let next = profileGroups.slice();
+        const index = next.findIndex(group => group.id === groupId);
+        if (index < 0)
+            return;
+
+        const removed = next[index];
+        const targetIndex = index === 0 ? 1 : 0;
+        const target = Object.assign({}, next[targetIndex]);
+        target.profiles = target.profiles.concat(removed.profiles);
+        next[targetIndex] = target;
+        next.splice(index, 1);
+        profileGroups = next;
+
+        if (selectedGroupId === groupId)
+            chooseGroup(target.id);
+        persistGroups();
+    }
+
+    function assignProfileToSelectedGroup(profileName) {
+        let next = profileGroups.map(group => ({
+            id: group.id,
+            name: group.name,
+            profiles: group.profiles.filter(name => name !== profileName)
+        }));
+        const target = next.find(group => group.id === selectedGroupId) || next[0];
+        if (target && target.profiles.indexOf(profileName) < 0)
+            target.profiles.push(profileName);
+        profileGroups = next;
+        persistGroups();
     }
 
     function openImportDialog() {
@@ -195,120 +350,656 @@ Item {
         above: BarLayout.bottom && !root.mac
         title: Skin.title("glow")
         icon: "shield"
-        contentWidth: Skin.px(310)
-        contentHeight: Skin.px(258)
+        contentWidth: Skin.px(650)
+        contentHeight: Skin.px(370)
 
-        Column {
+        Row {
             anchors.fill: parent
-            anchors.margins: Skin.px(12)
-            spacing: Skin.px(8)
+            anchors.margins: Skin.px(10)
+            spacing: Skin.px(9)
 
-            Row {
-                width: parent.width
-                spacing: Skin.px(8)
-                Rectangle {
-                    width: Skin.px(8)
-                    height: width
-                    radius: width / 2
-                    color: root.connected ? Skin.ok : root.busy ? Skin.warn : Skin.textFaint
-                    anchors.verticalCenter: parent.verticalCenter
+            // Narrow navigation rail, kept inside the anchored AngelOS popup.
+            Rectangle {
+                id: navRail
+                width: Skin.px(46)
+                height: parent.height
+                radius: Skin.px(11)
+                color: "#20222c"
+                border.width: 1
+                border.color: "#353849"
+
+                Column {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.top: parent.top
+                    anchors.topMargin: Skin.px(8)
+                    spacing: Skin.px(8)
+
+                    Rectangle {
+                        width: Skin.px(34)
+                        height: Skin.px(34)
+                        radius: Skin.px(9)
+                        color: "#393452"
+                        Text {
+                            anchors.centerIn: parent
+                            text: "G"
+                            color: "#d8d1ff"
+                            font.pixelSize: Skin.px(20)
+                            font.bold: true
+                        }
+                    }
+
+                    Rectangle {
+                        width: Skin.px(34)
+                        height: Skin.px(34)
+                        radius: Skin.px(9)
+                        color: root.activePage === "servers" ? "#4b426f" : "transparent"
+                        border.width: root.activePage === "servers" ? 1 : 0
+                        border.color: "#8e7bf2"
+                        PxButton {
+                            anchors.fill: parent
+                            flat: true
+                            compact: true
+                            icon: "network"
+                            checked: root.activePage === "servers"
+                            onClicked: root.activePage = "servers"
+                        }
+                    }
+
+                    Rectangle {
+                        width: Skin.px(34)
+                        height: Skin.px(34)
+                        radius: Skin.px(9)
+                        color: root.activePage === "settings" ? "#4b426f" : "transparent"
+                        border.width: root.activePage === "settings" ? 1 : 0
+                        border.color: "#8e7bf2"
+                        PxButton {
+                            anchors.fill: parent
+                            flat: true
+                            compact: true
+                            icon: "settings"
+                            checked: root.activePage === "settings"
+                            onClicked: root.activePage = "settings"
+                        }
+                    }
+
+                    Rectangle {
+                        width: Skin.px(34)
+                        height: Skin.px(34)
+                        radius: Skin.px(9)
+                        color: root.activePage === "about" ? "#4b426f" : "transparent"
+                        border.width: root.activePage === "about" ? 1 : 0
+                        border.color: "#8e7bf2"
+                        PxButton {
+                            anchors.fill: parent
+                            flat: true
+                            compact: true
+                            icon: "info"
+                            checked: root.activePage === "about"
+                            onClicked: root.activePage = "about"
+                        }
+                    }
                 }
-                PxText {
-                    text: root.busy
-                        ? I18n.t("Выполняется действие…", "Working…")
-                        : root.connected
-                            ? I18n.t("Служба активна", "Service running")
-                            : (root.selectedMode === "tun" && root.serviceState === "failed")
-                                ? I18n.t("Ошибка запуска TUN", "TUN service failed")
-                                : root.statusKnown
-                                    ? I18n.t("Отключено", "Disconnected")
-                                    : I18n.t("Проверка состояния…", "Checking status…")
-                    kind: "title"
-                    anchors.verticalCenter: parent.verticalCenter
+            }
+
+            // Server list page: real saved profiles are grouped locally in the plugin.
+            Rectangle {
+                id: serverPanel
+                visible: root.activePage === "servers"
+                width: Skin.px(260)
+                height: parent.height
+                radius: Skin.px(12)
+                color: "#1d2029"
+                border.width: 1
+                border.color: "#323647"
+
+                Column {
+                    anchors.fill: parent
+                    anchors.margins: Skin.px(10)
+                    spacing: Skin.px(7)
+
+                    Row {
+                        width: parent.width
+                        height: Skin.px(30)
+                        spacing: Skin.px(5)
+                        Text {
+                            id: serversTitle
+                            text: I18n.t("СЕРВЕРЫ", "SERVERS")
+                            color: Skin.ink(root.screenName)
+                            font.pixelSize: Skin.px(15)
+                            font.bold: true
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+                        Item {
+                            width: Math.max(0, parent.width - serversTitle.implicitWidth - importProfileButton.width - Skin.px(5))
+                            height: 1
+                        }
+                        PxButton {
+                            id: importProfileButton
+                            compact: true
+                            flat: true
+                            icon: "plus"
+                            enabled: !root.busy
+                            onClicked: root.openImportDialog()
+                        }
+                    }
+
+                    Rectangle {
+                        visible: root.selectedMode === "tun"
+                        width: parent.width
+                        height: Skin.px(44)
+                        radius: Skin.px(8)
+                        color: "#292b37"
+                        border.width: 1
+                        border.color: "#7062bd"
+                        Row {
+                            anchors.fill: parent
+                            anchors.leftMargin: Skin.px(10)
+                            anchors.rightMargin: Skin.px(8)
+                            spacing: Skin.px(8)
+                            Text {
+                                text: "▣"
+                                color: "#b9adff"
+                                font.pixelSize: Skin.px(18)
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                            Column {
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: Skin.px(1)
+                                Text {
+                                    text: "default"
+                                    color: Skin.ink(root.screenName)
+                                    font.pixelSize: Skin.px(13)
+                                    font.bold: true
+                                }
+                                Text {
+                                    text: I18n.t("Системный профиль TUN", "System TUN profile")
+                                    color: Skin.textDim
+                                    font.pixelSize: Skin.px(10)
+                                }
+                            }
+                            Text {
+                                text: "●"
+                                color: root.connected ? Skin.ok : Skin.textFaint
+                                font.pixelSize: Skin.px(12)
+                                anchors.verticalCenter: parent.verticalCenter
+                            }
+                        }
+                    }
+
+                    Flickable {
+                        id: groupScroller
+                        visible: root.selectedMode === "system-proxy"
+                        width: parent.width
+                        height: parent.height - Skin.px(78)
+                        clip: true
+                        contentWidth: width
+                        contentHeight: groupsColumn.implicitHeight
+                        boundsBehavior: Flickable.StopAtBounds
+
+                        Column {
+                            id: groupsColumn
+                            width: groupScroller.width
+                            spacing: Skin.px(4)
+
+                            Repeater {
+                                model: root.profileGroups
+
+                                delegate: Column {
+                                    id: groupDelegate
+                                    property var groupData: modelData
+                                    width: groupsColumn.width
+                                    spacing: Skin.px(3)
+
+                                    Row {
+                                        width: parent.width
+                                        height: Skin.px(31)
+                                        spacing: Skin.px(4)
+
+                                        PxButton {
+                                            width: Skin.px(28)
+                                            compact: true
+                                            flat: true
+                                            icon: root.isGroupCollapsed(groupDelegate.groupData.id) ? "chevron-right" : "chevron-down"
+                                            onClicked: root.toggleGroup(groupDelegate.groupData.id)
+                                        }
+
+                                        Text {
+                                            text: groupDelegate.groupData.name
+                                            color: Skin.ink(root.screenName)
+                                            font.pixelSize: Skin.px(13)
+                                            font.bold: true
+                                            verticalAlignment: Text.AlignVCenter
+                                            elide: Text.ElideRight
+                                            width: parent.width - Skin.px(72)
+                                        }
+
+                                        Text {
+                                            text: String(groupDelegate.groupData.profiles.length)
+                                            color: Skin.textDim
+                                            font.pixelSize: Skin.px(10)
+                                            verticalAlignment: Text.AlignVCenter
+                                        }
+
+                                        PxButton {
+                                            compact: true
+                                            flat: true
+                                            icon: "x"
+                                            visible: root.profileGroups.length > 1
+                                            onClicked: root.removeGroup(groupDelegate.groupData.id)
+                                        }
+                                    }
+
+                                    Column {
+                                        width: parent.width
+                                        visible: !root.isGroupCollapsed(groupDelegate.groupData.id)
+                                        spacing: Skin.px(3)
+
+                                        Repeater {
+                                            model: root.profilesForGroup(groupDelegate.groupData.id)
+
+                                            delegate: Rectangle {
+                                                property string profileName: modelData
+                                                width: parent.width - Skin.px(12)
+                                                height: Skin.px(38)
+                                                anchors.horizontalCenter: parent.horizontalCenter
+                                                radius: Skin.px(8)
+                                                color: root.selectedProfile === profileName ? "#302c47" : "#242731"
+                                                border.width: root.selectedProfile === profileName ? 1 : 0
+                                                border.color: "#8e7bf2"
+
+                                                Row {
+                                                    anchors.fill: parent
+                                                    anchors.leftMargin: Skin.px(9)
+                                                    anchors.rightMargin: Skin.px(8)
+                                                    spacing: Skin.px(8)
+
+                                                    Text {
+                                                        text: "▣"
+                                                        color: "#aca3d8"
+                                                        font.pixelSize: Skin.px(16)
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                    }
+                                                    Text {
+                                                        text: profileName
+                                                        color: Skin.ink(root.screenName)
+                                                        font.pixelSize: Skin.px(12)
+                                                        verticalAlignment: Text.AlignVCenter
+                                                        elide: Text.ElideRight
+                                                        width: parent.width - Skin.px(44)
+                                                    }
+                                                }
+
+                                                MouseArea {
+                                                    anchors.fill: parent
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: root.chooseProfile(profileName)
+                                                }
+                                            }
+                                        }
+
+                                        Text {
+                                            visible: groupDelegate.groupData.profiles.length === 0
+                                            text: I18n.t("В этой группе пока пусто", "No servers in this group yet")
+                                            color: Skin.textFaint
+                                            font.pixelSize: Skin.px(10)
+                                            leftPadding: Skin.px(34)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    PxButton {
+                        visible: root.selectedMode === "system-proxy"
+                        width: parent.width
+                        flat: true
+                        compact: true
+                        icon: "plus"
+                        text: I18n.t("Новая группа", "New group")
+                        onClicked: root.createGroup()
+                    }
+
+                    Text {
+                        visible: root.selectedMode === "system-proxy" && root.profileNames.length === 0
+                        width: parent.width
+                        text: I18n.t("Добавь VLESS-ссылку кнопкой «+» выше.", "Import a VLESS link with the + button above.")
+                        color: Skin.textDim
+                        font.pixelSize: Skin.px(10)
+                        wrapMode: Text.WordWrap
+                    }
                 }
-                Item { width: 1; height: 1 }
             }
 
-            PxSegmented {
-                width: parent.width
-                model: [
-                    { label: I18n.t("Прокси", "Proxy"), value: "system-proxy" },
-                    { label: "TUN", value: "tun" }
-                ]
-                currentValue: root.selectedMode
-                enabled: !root.busy && !root.connected
-                onActivated: value => root.chooseMode(value)
+            // Connection card, or the selected secondary page.
+            Rectangle {
+                id: connectionPanel
+                visible: root.activePage === "servers"
+                width: parent.width - navRail.width - serverPanel.width - Skin.px(18)
+                height: parent.height
+                radius: Skin.px(12)
+                color: "#1d2029"
+                border.width: 1
+                border.color: "#323647"
+
+                Column {
+                    anchors.fill: parent
+                    anchors.margins: Skin.px(14)
+                    spacing: Skin.px(6)
+
+                    Row {
+                        width: parent.width
+                        height: Skin.px(28)
+                        Text {
+                            id: connectionHeading
+                            text: I18n.t("ПОДКЛЮЧЕНИЕ", "CONNECTION")
+                            color: Skin.textDim
+                            font.pixelSize: Skin.px(11)
+                            font.bold: true
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+                        Item {
+                            width: Math.max(0, parent.width - connectionHeading.implicitWidth - statusPill.width - Skin.px(5))
+                            height: 1
+                        }
+                        Rectangle {
+                            id: statusPill
+                            width: statusLabel.implicitWidth + Skin.px(18)
+                            height: Skin.px(24)
+                            radius: Skin.px(12)
+                            color: root.connected ? "#1f3a31" : root.busy ? "#3d3526" : "#292b36"
+                            Row {
+                                anchors.centerIn: parent
+                                spacing: Skin.px(5)
+                                Rectangle {
+                                    width: Skin.px(7)
+                                    height: width
+                                    radius: width / 2
+                                    color: root.connected ? Skin.ok : root.busy ? Skin.warn : Skin.textFaint
+                                    anchors.verticalCenter: parent.verticalCenter
+                                }
+                                Text {
+                                    id: statusLabel
+                                    text: root.busy
+                                        ? I18n.t("Выполняется", "Working")
+                                        : root.connected
+                                            ? I18n.t("Служба активна", "Service active")
+                                            : (root.selectedMode === "tun" && root.serviceState === "failed")
+                                                ? I18n.t("Ошибка TUN", "TUN error")
+                                                : root.statusKnown
+                                                    ? I18n.t("Отключено", "Disconnected")
+                                                    : I18n.t("Проверка…", "Checking…")
+                                    color: root.connected ? Skin.ok : root.busy ? Skin.warn : Skin.ink(root.screenName)
+                                    font.pixelSize: Skin.px(10)
+                                    font.bold: true
+                                }
+                            }
+                        }
+                    }
+
+                    Item { width: 1; height: Skin.px(5) }
+
+                    Rectangle {
+                        id: powerButton
+                        width: Skin.px(142)
+                        height: width
+                        radius: width / 2
+                        color: root.connected ? "#263d36" : "#29263a"
+                        border.width: Skin.px(2)
+                        border.color: root.connected ? "#54c58b" : "#8e7bf2"
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        opacity: root.busy ? 0.65 : 1
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: "⏻"
+                            color: root.connected ? "#8de0b0" : "#d8d1ff"
+                            font.pixelSize: Skin.px(62)
+                            font.bold: true
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            enabled: !root.busy && (root.selectedMode === "tun" || root.profileNames.indexOf(root.selectedProfile) >= 0)
+                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            onClicked: root.toggleConnection()
+                        }
+                    }
+
+                    Text {
+                        width: parent.width
+                        text: root.busy
+                            ? I18n.t("Подключаемся…", "Working…")
+                            : root.connected
+                                ? I18n.t("Служба активна", "Service active")
+                                : I18n.t("Отключено", "Disconnected")
+                        color: Skin.ink(root.screenName)
+                        font.pixelSize: Skin.px(21)
+                        font.bold: true
+                        horizontalAlignment: Text.AlignHCenter
+                    }
+
+                    Text {
+                        width: parent.width
+                        text: root.selectedMode === "tun"
+                            ? I18n.t("Системный профиль · default", "System profile · default")
+                            : root.selectedProfile + " · System Proxy"
+                        color: Skin.textDim
+                        font.pixelSize: Skin.px(11)
+                        horizontalAlignment: Text.AlignHCenter
+                        elide: Text.ElideMiddle
+                    }
+
+                    Rectangle {
+                        width: parent.width
+                        height: 1
+                        color: "#343746"
+                    }
+
+                    Row {
+                        width: parent.width
+                        height: Skin.px(28)
+                        Text {
+                            id: modeCaption
+                            text: I18n.t("Режим", "Mode")
+                            color: Skin.textDim
+                            font.pixelSize: Skin.px(11)
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+                        Item {
+                            width: Math.max(0, parent.width - modeCaption.implicitWidth - modeValue.implicitWidth)
+                            height: 1
+                        }
+                        Text {
+                            id: modeValue
+                            text: root.selectedMode === "tun" ? "TUN" : "System Proxy"
+                            color: Skin.ink(root.screenName)
+                            font.pixelSize: Skin.px(11)
+                            font.bold: true
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+                    }
+
+                    Text {
+                        visible: root.connected
+                        width: parent.width
+                        text: I18n.t(
+                            "Состояние systemd активно; проверка доступности VPN-сервера в реальном времени пока не реализована.",
+                            "The systemd service is active; continuous VPN reachability checks are not implemented yet."
+                        )
+                        color: Skin.textDim
+                        font.pixelSize: Skin.px(9)
+                        wrapMode: Text.WordWrap
+                    }
+
+                    Item { width: 1; height: 1 }
+                    PxButton {
+                        width: parent.width
+                        accent: !root.connected
+                        danger: root.connected
+                        enabled: !root.busy && (root.selectedMode === "tun" || root.profileNames.indexOf(root.selectedProfile) >= 0)
+                        text: root.busy
+                            ? I18n.t("Подожди…", "Working…")
+                            : root.connected
+                                ? I18n.t("Отключить", "Disconnect")
+                                : I18n.t("Подключить", "Connect")
+                        icon: root.connected ? "power-off" : "shield-check"
+                        onClicked: root.toggleConnection()
+                    }
+
+                    PxText {
+                        width: parent.width
+                        visible: root.lastMessage !== ""
+                        text: root.lastMessage
+                        color: root.lastMessage.indexOf("Saved profile") >= 0 || root.lastMessage.indexOf("сохранён") >= 0 ? Skin.ok : Skin.textDim
+                        kind: "tiny"
+                        wrapMode: Text.WordWrap
+                    }
+                }
             }
 
-            PxText {
-                width: parent.width
-                visible: root.selectedMode === "tun"
-                text: I18n.t(
-                    "TUN использует системный профиль default. После однократной установки правила Glow сможет запускаться и останавливаться без пароля.",
-                    "TUN uses the system profile 'default'. After installing the Glow Polkit rule once, it can start and stop without a password."
-                )
-                kind: "tiny"
-                color: Skin.textDim
-                wrapMode: Text.WordWrap
+            Rectangle {
+                visible: root.activePage === "settings"
+                width: parent.width - navRail.width - Skin.px(9)
+                height: parent.height
+                radius: Skin.px(12)
+                color: "#1d2029"
+                border.width: 1
+                border.color: "#323647"
+
+                Column {
+                    anchors.fill: parent
+                    anchors.margins: Skin.px(18)
+                    spacing: Skin.px(12)
+
+                    Text {
+                        text: I18n.t("Настройки", "Settings")
+                        color: Skin.ink(root.screenName)
+                        font.pixelSize: Skin.px(20)
+                        font.bold: true
+                    }
+
+                    Text {
+                        text: I18n.t("Режим подключения", "Connection mode")
+                        color: Skin.ink(root.screenName)
+                        font.pixelSize: Skin.px(13)
+                        font.bold: true
+                    }
+
+                    PxSegmented {
+                        width: parent.width
+                        model: [
+                            { label: I18n.t("System Proxy", "System Proxy"), value: "system-proxy" },
+                            { label: "TUN", value: "tun" }
+                        ]
+                        currentValue: root.selectedMode
+                        enabled: !root.busy && !root.connected
+                        onActivated: value => root.chooseMode(value)
+                    }
+
+                    Rectangle {
+                        width: parent.width
+                        radius: Skin.px(9)
+                        color: "#262934"
+                        border.width: 1
+                        border.color: "#35394a"
+                        height: modeDescription.implicitHeight + Skin.px(22)
+                        Text {
+                            id: modeDescription
+                            anchors.fill: parent
+                            anchors.margins: Skin.px(11)
+                            text: root.selectedMode === "tun"
+                                ? I18n.t(
+                                    "TUN направляет системный трафик через виртуальный сетевой интерфейс. Подходит для приложений, которые игнорируют системный прокси. Для работы нужен системный профиль default и разрешение Polkit.",
+                                    "TUN routes system traffic through a virtual network interface. It also covers applications that ignore the system proxy. It requires the system profile 'default' and Polkit authorization."
+                                )
+                                : I18n.t(
+                                    "System Proxy включает локальный HTTP/SOCKS-прокси и системные настройки прокси рабочего стола. Некоторые приложения могут игнорировать системный прокси.",
+                                    "System Proxy starts a local HTTP/SOCKS proxy and updates the desktop proxy settings. Some applications may ignore the system proxy."
+                                )
+                            color: Skin.textDim
+                            font.pixelSize: Skin.px(12)
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+
+                    Text {
+                        text: I18n.t("Профиль", "Profile")
+                        color: Skin.ink(root.screenName)
+                        font.pixelSize: Skin.px(13)
+                        font.bold: true
+                    }
+
+                    PxCombo {
+                        width: parent.width
+                        visible: root.selectedMode === "system-proxy"
+                        model: root.profileNames.map(name => ({ label: name, value: name }))
+                        currentValue: root.selectedProfile
+                        enabled: !root.busy && !root.connected
+                        placeholder: I18n.t("Нет сохранённых профилей", "No saved profiles")
+                        onActivated: value => root.chooseProfile(value)
+                    }
+
+                    PxText {
+                        width: parent.width
+                        visible: root.selectedMode === "tun"
+                        text: I18n.t("Для TUN используется отдельный системный профиль default.", "TUN uses a separate system profile named default.")
+                        color: Skin.textDim
+                        kind: "tiny"
+                    }
+
+                    Item { width: 1; height: 1 }
+                    PxButton {
+                        flat: true
+                        compact: true
+                        icon: "plus"
+                        text: I18n.t("Добавить VLESS-профиль", "Add VLESS profile")
+                        onClicked: root.openImportDialog()
+                    }
+                }
             }
 
-            PxCombo {
-                width: parent.width
-                visible: root.selectedMode === "system-proxy"
-                model: root.profileNames.map(name => ({ label: name, value: name }))
-                currentValue: root.selectedProfile
-                enabled: !root.busy && !root.connected
-                placeholder: I18n.t("Нет сохранённых профилей", "No saved profiles")
-                onActivated: value => root.chooseProfile(value)
-            }
+            Rectangle {
+                visible: root.activePage === "about"
+                width: parent.width - navRail.width - Skin.px(9)
+                height: parent.height
+                radius: Skin.px(12)
+                color: "#1d2029"
+                border.width: 1
+                border.color: "#323647"
 
-            PxButton {
-                width: parent.width
-                accent: !root.connected
-                danger: root.connected
-                enabled: !root.busy && (root.selectedMode === "tun" || root.profileNames.indexOf(root.selectedProfile) >= 0)
-                text: root.busy
-                    ? I18n.t("Подожди…", "Working…")
-                    : root.connected
-                        ? I18n.t("Отключить", "Disconnect")
-                        : I18n.t("Подключить", "Connect")
-                icon: root.connected ? "power-off" : "shield-check"
-                onClicked: root.toggleConnection()
-            }
+                Column {
+                    anchors.fill: parent
+                    anchors.margins: Skin.px(18)
+                    spacing: Skin.px(10)
 
-            PxText {
-                width: parent.width
-                visible: root.connected || (root.selectedMode === "tun" && root.serviceState === "failed")
-                text: root.connected
-                    ? I18n.t(
-                        "Служба systemd активна; постоянная проверка доступности VPN-сервера пока не включена.",
-                        "The systemd service is active; continuous VPN server reachability checks are not implemented yet."
-                    )
-                    : I18n.t(
-                        "Служба TUN завершилась с ошибкой. Логи: sudo journalctl -u glow.service -b -n 40 --no-pager",
-                        "The TUN service failed. Logs: sudo journalctl -u glow.service -b -n 40 --no-pager"
-                    )
-                kind: "tiny"
-                color: Skin.textDim
-                wrapMode: Text.WordWrap
-            }
-
-            PxButton {
-                width: parent.width
-                flat: true
-                compact: true
-                icon: "plus"
-                text: I18n.t("Добавить VLESS-профиль", "Add VLESS profile")
-                onClicked: root.openImportDialog()
-            }
-
-            PxText {
-                width: parent.width
-                visible: root.lastMessage !== ""
-                text: root.lastMessage
-                color: root.lastMessage.indexOf("Saved profile") >= 0 || root.lastMessage.indexOf("сохранён") >= 0 ? Skin.ok : Skin.textDim
-                kind: "tiny"
-                wrapMode: Text.WordWrap
+                    Text {
+                        text: "Glow"
+                        color: Skin.ink(root.screenName)
+                        font.pixelSize: Skin.px(24)
+                        font.bold: true
+                    }
+                    Text {
+                        text: I18n.t("VPN для AngelOS", "VPN for AngelOS")
+                        color: Skin.textDim
+                        font.pixelSize: Skin.px(13)
+                    }
+                    Rectangle { width: parent.width; height: 1; color: "#343746" }
+                    Text {
+                        text: I18n.t(
+                            "Нативный плагин Quickshell. Rust управляет профилями и sing-box, а этот popup отвечает за интерфейс.",
+                            "A native Quickshell plugin. Rust manages profiles and sing-box; this popup provides the interface."
+                        )
+                        color: Skin.textDim
+                        font.pixelSize: Skin.px(12)
+                        wrapMode: Text.WordWrap
+                    }
+                    Text {
+                        text: "AngelOS · Quickshell · sing-box"
+                        color: Skin.textFaint
+                        font.pixelSize: Skin.px(10)
+                    }
+                }
             }
         }
     }
@@ -321,10 +1012,13 @@ Item {
             const raw = profilesOutput.text.trim();
             if (exitCode === 0 && raw !== "" && raw !== "No profiles found.") {
                 root.profileNames = raw.split(/\r?\n/).map(name => name.trim()).filter(name => name !== "");
+                root.reconcileGroups();
                 if (root.profileNames.indexOf(root.selectedProfile) < 0 && root.profileNames.length > 0)
                     root.chooseProfile(root.profileNames[0]);
             } else {
                 root.profileNames = [];
+                if (exitCode === 0)
+                    root.reconcileGroups();
                 if (exitCode !== 0)
                     root.lastMessage = profilesError.text.trim() || I18n.t("Не удалось прочитать профили. Проверь установку Glow.", "Could not read profiles. Check the Glow installation.");
             }
@@ -405,6 +1099,7 @@ Item {
             if (exitCode === 0) {
                 root.lastMessage = I18n.t("Профиль сохранён.", "Profile saved.");
                 root.newProfileName = importedName;
+                root.assignProfileToSelectedGroup(importedName);
                 root.chooseProfile(importedName);
                 root.refreshProfiles();
             } else {
