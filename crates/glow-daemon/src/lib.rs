@@ -16,7 +16,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use glow_core::{ConnectionMode, VlessParseError, VlessProfile};
+use glow_core::{ConnectionMode, RoutingSettings, RoutingSettingsError, VlessParseError, VlessProfile};
 use serde_json::{json, Value};
 use thiserror::Error;
 
@@ -26,6 +26,8 @@ static STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
 pub enum GlowError {
     #[error(transparent)]
     Vless(#[from] VlessParseError),
+    #[error(transparent)]
+    Routing(#[from] RoutingSettingsError),
     #[error("I/O error: {0}")]
     Io(#[from] io::Error),
     #[error("sing-box could not be started: {0}")]
@@ -368,25 +370,54 @@ fn preflight(
     probe_result
 }
 
-/// Validate a link by asking sing-box to parse the generated config.
+/// Validate a link using Glow's default global routing policy.
 pub fn validate_link(
     link: &str,
     mode: ConnectionMode,
     engine: &Path,
 ) -> Result<(), GlowError> {
+    validate_link_with_routing(link, mode, engine, &RoutingSettings::default())
+}
+
+/// Validate a link and explicit routing policy by asking sing-box to parse the config.
+pub fn validate_link_with_routing(
+    link: &str,
+    mode: ConnectionMode,
+    engine: &Path,
+    routing: &RoutingSettings,
+) -> Result<(), GlowError> {
     let profile = VlessProfile::parse(link)?;
-    let config = profile.sing_box_config(mode);
+    let config = profile.sing_box_config_with_routing(mode, routing)?;
     let config_file = TemporaryConfig::create(&config, false)?;
     check_config(engine, &config_file)
 }
 
-/// Run sing-box in the foreground. Ctrl+C and systemd stop the owning process group.
+/// Run sing-box in the foreground with Glow's default global routing policy.
 pub fn run_link(
     link: &str,
     mode: ConnectionMode,
     engine: &Path,
     system_runtime: bool,
     skip_preflight: bool,
+) -> Result<ExitStatus, GlowError> {
+    run_link_with_routing(
+        link,
+        mode,
+        engine,
+        system_runtime,
+        skip_preflight,
+        &RoutingSettings::default(),
+    )
+}
+
+/// Run sing-box in the foreground with an explicit application-routing policy.
+pub fn run_link_with_routing(
+    link: &str,
+    mode: ConnectionMode,
+    engine: &Path,
+    system_runtime: bool,
+    skip_preflight: bool,
+    routing: &RoutingSettings,
 ) -> Result<ExitStatus, GlowError> {
     if system_runtime && mode == ConnectionMode::SystemProxy {
         return Err(GlowError::SystemProxyFromSystemService);
@@ -399,11 +430,11 @@ pub fn run_link(
     .map_err(|error| GlowError::EngineStart(format!("could not install signal handler: {error}")))?;
 
     let profile = VlessProfile::parse(link)?;
+    let config = profile.sing_box_config_with_routing(mode, routing)?;
     if !skip_preflight {
         preflight(&profile, engine, system_runtime)?;
     }
 
-    let config = profile.sing_box_config(mode);
     let config_file = TemporaryConfig::create(&config, system_runtime)?;
     check_config(engine, &config_file)?;
 
@@ -434,8 +465,26 @@ pub fn run_profile(
     system_runtime: bool,
     skip_preflight: bool,
 ) -> Result<ExitStatus, GlowError> {
+    run_profile_with_routing(
+        name,
+        mode,
+        engine,
+        system_runtime,
+        skip_preflight,
+        &RoutingSettings::default(),
+    )
+}
+
+pub fn run_profile_with_routing(
+    name: &str,
+    mode: ConnectionMode,
+    engine: &Path,
+    system_runtime: bool,
+    skip_preflight: bool,
+    routing: &RoutingSettings,
+) -> Result<ExitStatus, GlowError> {
     let link = read_profile(name, system_runtime)?;
-    run_link(&link, mode, engine, system_runtime, skip_preflight)
+    run_link_with_routing(&link, mode, engine, system_runtime, skip_preflight, routing)
 }
 
 #[cfg(test)]
