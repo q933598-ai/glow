@@ -1,0 +1,17 @@
+{
+  "id": "glow",
+  "name": "Glow",
+  "version": "0.1.0",
+  "author": "q933598-ai",
+  "description": {
+    "ru": "Управление VPN из панели AngelOS",
+    "en": "Control Glow VPN from the AngelOS panel"
+  },
+  "icon": "shield",
+  "enabledByDefault": true,
+  "themes": ["pixel", "mac"],
+  "realms": ["heaven", "hell"],
+  "barWidget": "BarWidget.qml",
+  "settings": "Settings.qml",
+  "main": "Main.qml"
+}
