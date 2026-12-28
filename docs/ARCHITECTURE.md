@@ -11,7 +11,9 @@ glow-core (Rust)
       │
       ▼
 glow-daemon (Rust library)
-  private config file · sing-box check · child process lifecycle
+  private config · sing-box check · temporary outbound preflight
+      │
+      ├── probe fails ──► no TUN routes / no desktop proxy changes
       │
       ▼
 sing-box (external engine)
@@ -36,6 +38,12 @@ The first connector supports individual VLESS links. Unsupported protocols/trans
 - \`type=ws/grpc/http/httpupgrade/quic\`: matching sing-box transport.
 - \`host\`, \`path\`, \`serviceName\`: transport parameters.
 
+## Preflight
+
+Before activating the requested mode, Glow starts a temporary sing-box mixed inbound bound to loopback with \`set_system_proxy=false\`. It connects to that listener via SOCKS5 and probes outbound TCP connections to public HTTPS hosts through the configured VLESS outbound.
+
+If no probe succeeds, the temporary engine is stopped and Glow returns an error without enabling the TUN inbound or changing desktop proxy settings. This tests initial reachability only; it is not continuous health monitoring and does not provide a Kill Switch.
+
 ## Modes
 
 ### TUN
@@ -46,7 +54,7 @@ TUN requires \`/dev/net/tun\` and network-administration privileges. The provide
 
 ### System Proxy
 
-The generated mixed inbound listens only on \`127.0.0.1:2080\` and enables sing-box \`set_system_proxy\`. This mode is intended to be launched by the logged-in user so the desktop session's proxy settings can be changed and restored. Some applications do not honor system proxy settings and may bypass it.
+The generated mixed inbound listens only on \`127.0.0.1:2080\` and enables sing-box \`set_system_proxy\`. This mode is intended to be launched by the logged-in user so desktop proxy settings can be changed and restored. Some applications do not honor system proxy settings and may bypass it.
 
 ## Profiles and secrets
 
@@ -66,7 +74,7 @@ The systemd unit runs:
 glow connect --system --profile default --mode tun
 \`\`\`
 
-This is a supervised foreground process. systemd owns its process group and restarts it if sing-box exits unexpectedly. It does not depend on Niri, Quickshell or a user login.
+This is a supervised foreground process. systemd owns its process group and restarts it if the preflight or sing-box exits unexpectedly. It does not depend on Niri, Quickshell or a user login.
 
 ## Planned IPC
 
@@ -74,4 +82,4 @@ The existing \`glow-ipc\` crate defines versioned messages, but a Unix socket tr
 
 ## Failure behavior
 
-The first MVP does not install a Kill Switch or persistent firewall block rules. It relies on sing-box to remove its TUN routes/nftables state on normal shutdown. A hard crash/reboot path must be tested before adding any firewall policy. Kill Switch remains opt-in and out of scope until TTY recovery exists.
+The initial default is Fail Open. A failed preflight means no TUN routes or proxy settings are applied. If the connection drops after startup, there is no Kill Switch or persistent firewall block in this MVP. Engine exit cleanup and recovery must be tested before adding any firewall policy.
