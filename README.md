@@ -58,7 +58,7 @@ Install and register the AngelOS plugin from the repository root:
 bash scripts/install-angelos-plugin.sh
 ```
 
-The installer copies the plugin to `~/.config/angelos/plugins/glow`, validates its manifest and asks the running AngelOS shell to rescan the plugin registry. Then open AngelOS → Settings → Plugins and enable Glow.
+The installer copies the plugin to `~/.config/angelos/plugins/glow`, validates its manifest and reloads AngelOS so the updated QML files are picked up. Then open AngelOS → Settings → Plugins and enable Glow.
 
 System Proxy runs inside the logged-in desktop session and should **not** be started with sudo.
 
