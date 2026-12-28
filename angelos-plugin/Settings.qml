@@ -16,8 +16,8 @@ Column {
         PxText {
             width: parent.width
             text: I18n.t(
-                "Управляй подключением через щит Glow на панели. В popup можно выбрать режим, профиль, подключиться и добавить VLESS-ссылку.",
-                "Control Glow from the shield icon in the panel. The popup lets you choose a mode and profile, connect, and import a VLESS link."
+                "Открой щит Glow на панели: слева переключаются серверы, настройки и информация. В списке серверов можно создавать группы и добавлять в них VLESS-профили.",
+                "Open the Glow shield in the panel. The sidebar switches between servers, settings and info. In the server list, create groups and import VLESS profiles into the selected group."
             )
             color: Skin.textDim
             wrapMode: Text.WordWrap
