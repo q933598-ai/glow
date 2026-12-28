@@ -94,8 +94,9 @@ Item {
         lastMessage = "";
         let command;
         if (selectedMode === "tun") {
-            // The TUN unit is system-wide and reads /etc/glow/profiles/default.vless.
-            command = ["pkexec", "systemctl", connected ? "stop" : "start", "glow.service"];
+            // A narrowly-scoped Polkit rule grants the active local wheel user
+            // permission to start/stop only glow.service without a password.
+            command = ["systemctl", connected ? "stop" : "start", "glow.service"];
         } else {
             command = ["systemctl", "--user", connected ? "stop" : "start", serviceName()];
         }
@@ -243,8 +244,8 @@ Item {
                 width: parent.width
                 visible: root.selectedMode === "tun"
                 text: I18n.t(
-                    "TUN использует системный профиль default из /etc/glow/profiles. Запуск запросит права администратора.",
-                    "TUN uses the system profile 'default' from /etc/glow/profiles and asks for administrator authorization."
+                    "TUN использует системный профиль default. После однократной установки правила Glow сможет запускаться и останавливаться без пароля.",
+                    "TUN uses the system profile 'default'. After installing the Glow Polkit rule once, it can start and stop without a password."
                 )
                 kind: "tiny"
                 color: Skin.textDim
