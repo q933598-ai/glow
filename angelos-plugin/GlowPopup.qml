@@ -16,6 +16,10 @@ PopupWindow {
     property string panelId: title
     property string icon: "shield"
     property bool above: false
+    readonly property string settingsSkin: Skin.mac ? "goldengate"
+        : Config.settingsUi.skin === "windose" ? "windose"
+        : Config.settingsUi.skin === "stream" ? "stream" : "classic"
+    readonly property string displayTitle: Skin.mac ? String(title).replace(/\\.(exe|sh|bin)$/i, "") : title
     property int contentWidth: Skin.px(320)
     property int contentHeight: Skin.px(240)
     readonly property string outputName: anchorItem && anchorItem.QsWindow.window && anchorItem.QsWindow.window.screen
@@ -34,7 +38,9 @@ PopupWindow {
 
     anchor.item: anchorItem
     anchor.rect.x: side === "left" ? anchorItem.width + Theme.u * 2 : side === "right" ? -Theme.u * 2 : 0
-    anchor.rect.y: side ? 0 : above ? -Theme.u * 2 : anchorItem.height + Theme.u * 2
+    anchor.rect.y: side ? 0 : Skin.mac
+        ? (above ? -GoldenGate.px(4) : anchorItem.height + GoldenGate.px(4))
+        : above ? -Theme.u * 2 : anchorItem.height + Theme.u * 2
     anchor.rect.width: side ? 1 : anchorItem.width
     anchor.rect.height: side ? anchorItem.height : 1
     anchor.edges: side === "left" ? Edges.Top | Edges.Right : side === "right" ? Edges.Top | Edges.Left : (above ? Edges.Top : Edges.Bottom) | Edges.Right
@@ -57,7 +63,9 @@ PopupWindow {
             PopupManager.active = null;
     }
 
-    BackgroundEffect.blurRegion: Config.appearance.blur ? blurRegion : null
+    BackgroundEffect.blurRegion: Skin.mac
+        ? (GoldenGate.blurOn ? blurRegion : null)
+        : Config.appearance.blur ? blurRegion : null
     Region {
         id: blurRegion
         item: panel
@@ -101,7 +109,7 @@ PopupWindow {
                     PxText {
                         id: headerTitle
                         width: Math.max(0, parent.width - headerShield.width - headerClose.implicitWidth - Skin.px(18))
-                        text: root.title
+                        text: root.displayTitle
                         kind: "title"
                         color: Skin.text
                         anchors.verticalCenter: parent.verticalCenter
