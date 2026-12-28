@@ -160,7 +160,7 @@ Item {
         title: Skin.title("glow")
         icon: "shield"
         contentWidth: Skin.px(310)
-        contentHeight: Skin.px(root.showImport ? 390 : 230)
+        contentHeight: Skin.px(root.showImport ? 410 : 258)
 
         Column {
             anchors.fill: parent
@@ -181,7 +181,7 @@ Item {
                     text: root.busy
                         ? I18n.t("Выполняется действие…", "Working…")
                         : root.connected
-                            ? I18n.t("Подключено", "Connected")
+                            ? I18n.t("Служба активна", "Service running")
                             : root.statusKnown
                                 ? I18n.t("Отключено", "Disconnected")
                                 : I18n.t("Проверка состояния…", "Checking status…")
@@ -198,6 +198,7 @@ Item {
                     { label: "TUN", value: "tun" }
                 ]
                 currentValue: root.selectedMode
+                enabled: !root.busy && !root.connected
                 onActivated: value => root.chooseMode(value)
             }
 
@@ -218,6 +219,7 @@ Item {
                 visible: root.selectedMode === "system-proxy"
                 model: root.profileNames.map(name => ({ label: name, value: name }))
                 currentValue: root.selectedProfile
+                enabled: !root.busy && !root.connected
                 placeholder: I18n.t("Нет сохранённых профилей", "No saved profiles")
                 onActivated: value => root.chooseProfile(value)
             }
@@ -234,6 +236,18 @@ Item {
                         : I18n.t("Подключить", "Connect")
                 icon: root.connected ? "power-off" : "shield-check"
                 onClicked: root.toggleConnection()
+            }
+
+            PxText {
+                width: parent.width
+                visible: root.connected
+                text: I18n.t(
+                    "Отображается состояние systemd-службы; постоянная проверка доступности VPN-сервера пока не включена.",
+                    "This is the systemd service state; continuous VPN server reachability checks are not implemented yet."
+                )
+                kind: "tiny"
+                color: Skin.textDim
+                wrapMode: Text.WordWrap
             }
 
             PxButton {
@@ -353,8 +367,10 @@ Item {
             root.pendingImportName = "";
             root.vlessLink = "";
             if (exitCode === 0) {
+                const importedName = root.pendingImportName;
                 root.lastMessage = I18n.t("Профиль сохранён.", "Profile saved.");
-                root.newProfileName = "default";
+                root.newProfileName = importedName;
+                root.chooseProfile(importedName);
                 root.refreshProfiles();
             } else {
                 root.lastMessage = importError.text.trim() || importOutput.text.trim() || I18n.t("Не удалось сохранить профиль.", "Could not save the profile.");
