@@ -11,6 +11,7 @@ use std::{
     net::{SocketAddr, TcpListener, TcpStream},
     path::{Path, PathBuf},
     process::{Child, Command, ExitStatus, Stdio},
+    sync::atomic::{AtomicBool, Ordering},
     thread,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -18,6 +19,8 @@ use std::{
 use glow_core::{ConnectionMode, VlessParseError, VlessProfile};
 use serde_json::{json, Value};
 use thiserror::Error;
+
+static STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
 
 #[derive(Debug, Error)]
 pub enum GlowError {
@@ -230,6 +233,9 @@ fn check_config(engine: &Path, config_file: &TemporaryConfig) -> Result<(), Glow
 fn wait_for_proxy(child: &mut Child, port: u16) -> Result<(), GlowError> {
     let address = SocketAddr::from(([127, 0, 0, 1], port));
     for _ in 0..100 {
+        if STOP_REQUESTED.load(Ordering::SeqCst) {
+            return Err(GlowError::PreflightFailed("connection attempt interrupted".to_owned()));
+        }
         if let Some(status) = child.try_wait()? {
             return Err(GlowError::PreflightFailed(format!(
                 "sing-box exited before its local proxy became ready (status {status})"
@@ -386,6 +392,12 @@ pub fn run_link(
         return Err(GlowError::SystemProxyFromSystemService);
     }
 
+    STOP_REQUESTED.store(false, Ordering::SeqCst);
+    ctrlc::set_handler(|| {
+        STOP_REQUESTED.store(true, Ordering::SeqCst);
+    })
+    .map_err(|error| GlowError::EngineStart(format!("could not install signal handler: {error}")))?;
+
     let profile = VlessProfile::parse(link)?;
     if !skip_preflight {
         preflight(&profile, engine, system_runtime)?;
@@ -395,13 +407,20 @@ pub fn run_link(
     let config_file = TemporaryConfig::create(&config, system_runtime)?;
     check_config(engine, &config_file)?;
 
-    let status = Command::new(engine)
+    let mut child = Command::new(engine)
         .arg("run")
         .arg("-c")
         .arg(&config_file.path)
-        .status()
+        .spawn()
         .map_err(|error| GlowError::EngineStart(format!("{}: {error}", engine.display())))?;
+    let status = child.wait()?;
 
+    // SIGINT/SIGTERM are caught by Glow so its Drop handlers can remove the
+    // temporary config containing the VLESS UUID. The child receives the same
+    // terminal/systemd signal and exits; we then reap it and clean up normally.
+    if STOP_REQUESTED.load(Ordering::SeqCst) {
+        return Ok(status);
+    }
     if !status.success() {
         return Err(GlowError::EngineFailed(status.to_string()));
     }
