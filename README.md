@@ -2,9 +2,9 @@
 
 **A Linux VPN client for AngelOS — Rust backend, native Quickshell integration.**
 
-> Early development. The first connection path is being implemented: VLESS share link → Rust parser → sing-box configuration → real sing-box process.
+> Early development. The first connection path is implemented: VLESS share link → Rust parser → sing-box configuration → real sing-box process.
 
-Glow is designed as a standalone Linux service with a native AngelOS panel plugin. The VPN process must be independent of Niri and Quickshell.
+Glow is designed as a standalone Linux service with a native AngelOS panel plugin. The VPN process is independent of Niri and Quickshell.
 
 ## Current MVP
 
@@ -12,7 +12,7 @@ Glow is designed as a standalone Linux service with a native AngelOS panel plugi
 - [x] Generate sing-box configuration for TUN and System Proxy.
 - [x] Support VLESS TCP, TLS, Reality, WebSocket, gRPC, HTTP, HTTPUpgrade and QUIC link parameters.
 - [x] Save profiles with private file permissions.
-- [x] Validate generated config using \`sing-box check\`.
+- [x] Validate generated config using `sing-box check`.
 - [x] Run sing-box in the foreground from the Rust CLI.
 - [x] Provide a systemd unit template for TUN autostart.
 - [ ] Persistent daemon IPC and live panel state.
@@ -22,10 +22,9 @@ Glow is designed as a standalone Linux service with a native AngelOS panel plugi
 ## Requirements
 
 - Linux.
-- sing-box 1.14.11+ (Arch/CachyOS: `sudo pacman -S sing-box`). The Arch Extra package is currently available as `sing-box`.
+- sing-box 1.14.11+ (Arch/CachyOS: `sudo pacman -S sing-box`).
 - Rust 1.85+ and Cargo to build Glow.
-- sing-box **1.14.11 stable or newer** installed as a separate executable.
-- TUN mode: root or \`CAP_NET_ADMIN\`, plus \`/dev/net/tun\`.
+- TUN mode: root or `CAP_NET_ADMIN`, plus `/dev/net/tun`.
 - System Proxy mode: a supported logged-in desktop session. The mixed sing-box inbound requests system proxy setup and cleanup; applications that ignore the system proxy may still connect directly.
 
 sing-box is an external networking engine, not embedded into Glow. Its VLESS outbound format and Linux TUN behavior are documented by the upstream project:
@@ -33,6 +32,7 @@ sing-box is an external networking engine, not embedded into Glow. Its VLESS out
 - [TLS / Reality](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/)
 - [TUN inbound](https://sing-box.sagernet.org/configuration/inbound/tun/)
 - [Mixed inbound / System Proxy](https://sing-box.sagernet.org/en/docs/configuration/inbound/mixed/)
+- [Official installation guide](https://sing-box.sagernet.org/en/docs/installation/package-manager/)
 
 ## Build Glow
 
@@ -43,98 +43,100 @@ cargo build --release
 sudo install -Dm755 target/release/glow /usr/bin/glow
 ```
 
-## Quick start — connect directly
+On Arch/CachyOS, install the engine with:
 
-First check that sing-box is installed:
+```bash
+sudo pacman -S sing-box
+```
 
-\`\`\`bash
-sing-box version
-\`\`\`
+## Quick start — System Proxy
 
-Validate a VLESS link without connecting (the link is entered with terminal echo disabled):
+System Proxy runs inside the logged-in desktop session and should **not** be started with sudo.
 
-\`\`\`bash
-glow validate --mode tun
-\`\`\`
+Import a profile. Glow prompts for the VLESS link with terminal echo disabled:
 
-Save a profile using the hidden prompt, then start TUN mode (requires root):
-
-\`\`\`bash
-sudo glow import --system --name test
-sudo glow connect --system --profile test --mode tun
-\`\`\`
-
-Press \`Ctrl+C\` to stop the foreground connection.
-
-For System Proxy, save a user profile and start it from the logged-in desktop session (do **not** use sudo):
-
-\`\`\`bash
+```bash
 glow import --name default
 glow connect --profile default --mode system-proxy
-\`\`\`
+```
 
-Glow asks for the VLESS link with terminal echo disabled when it is omitted from `import` or `validate`. This avoids putting the secret link in shell history and the process argument list. Never publish your real link.
+Press `Ctrl+C` to stop the foreground connection. Glow stores the profile under `~/.config/glow/profiles/` (or `$XDG_CONFIG_HOME/glow/profiles/`) with mode `0600`.
 
-## Save a profile
+## Quick start — TUN
 
-Save a profile for the current user:
+TUN mode needs root or `CAP_NET_ADMIN`. For a one-time foreground test, import a system profile and connect it:
 
-\`\`\`bash
-glow import --name default 'vless://UUID@server.example:443?security=tls&sni=server.example#My%20Server'
-glow profiles
-glow connect --profile default --mode tun
-\`\`\`
+```bash
+sudo glow import --system --name test
+sudo glow connect --system --profile test --mode tun
+```
 
-For system-wide boot autostart, save a profile under \`/etc/glow/profiles\`:
+Press `Ctrl+C` to stop the foreground connection.
 
-\`\`\`bash
-sudo glow import --system --name default 'vless://UUID@server.example:443?security=reality&sni=server.example&fp=chrome&pbk=PUBLIC_KEY&sid=SHORT_ID&type=tcp&flow=xtls-rprx-vision#My%20Server'
+## Boot autostart (before graphical login)
+
+The system unit starts TUN mode independently of Niri and Quickshell. Import a system profile first, then install and enable the unit:
+
+```bash
+sudo glow import --system --name default
 sudo install -Dm644 systemd/glow.service /etc/systemd/system/glow.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now glow.service
 sudo systemctl status glow.service
-\`\`\`
+```
 
-This system unit starts TUN mode before graphical login. Stop it from TTY with:
+Stop it from TTY:
 
-\`\`\`bash
+```bash
 sudo systemctl stop glow.service
-\`\`\`
+```
 
 Logs:
 
-\`\`\`bash
+```bash
 sudo journalctl -u glow.service -f
-\`\`\`
+```
 
-The system service uses a profile in \`/etc/glow/profiles/default.vless\`; it does not read a user's home directory.
+The system service uses `/etc/glow/profiles/default.vless`; it does not read a user's home directory.
+
+## Validate a link without connecting
+
+For a link you only want to test, Glow also supports a hidden prompt:
+
+```bash
+glow validate --mode tun
+```
+
+This runs the Rust parser and then `sing-box check` against a generated temporary configuration. The config is created with mode `0600` and removed after validation.
+
+If you pass a link as a positional argument to `import` or `validate`, it may be visible in shell history and the process argument list. Prefer the hidden prompt.
 
 ## Modes
 
 | Mode | Behavior |
 | --- | --- |
-| \`tun\` | sing-box TUN inbound with \`auto_route\`, \`strict_route\` and Linux \`auto_redirect\`. |
-| \`system-proxy\` | sing-box mixed HTTP/SOCKS inbound on loopback with \`set_system_proxy: true\`. |
+| `tun` | sing-box TUN inbound with `auto_route`, `strict_route` and Linux `auto_redirect`. |
+| `system-proxy` | sing-box mixed HTTP/SOCKS inbound on loopback with `set_system_proxy: true`. |
 
 TUN is the mode used by the system boot service. System Proxy is session-scoped and should be started by the logged-in user so the desktop proxy settings can be applied to that session.
 
 ## Commands
 
-\`\`\`text
+```text
 glow doctor
-glow validate <vless-link> [--mode tun|system-proxy]
+glow validate [vless-link] [--mode tun|system-proxy]
 glow import [vless-link] [--name default] [--system] [--force]
 glow profiles [--system]
-glow connect [--profile default] [--mode tun|system-proxy]
+glow connect [--profile default] [--mode tun|system-proxy] [--system]
 glow status
 glow stop
-\`\`\`
+```
 
-\`glow status\` and \`glow stop\` currently manage the systemd boot service. A foreground connection is stopped with Ctrl+C.
+`glow status` and `glow stop` currently manage the systemd boot service. A foreground connection is stopped with Ctrl+C.
 
 ## Architecture
 
-\`\`\`text
+```text
 AngelOS / Quickshell (QML plugin)
   panel shield · popup · settings · manager window
                   │
@@ -149,24 +151,26 @@ AngelOS / Quickshell (QML plugin)
                   │
                   ▼
              Linux networking
-\`\`\`
+```
 
 Glow owns share-link parsing, profile storage, configuration generation, process management, CLI and future IPC in Rust. QML is used only for the native AngelOS panel and UI.
 
 ## Security notes
 
-- Share links contain credentials. Glow stores profile files with mode \`0600\` inside a mode \`0700\` directory.
-- Generated sing-box configs also contain credentials and are created with mode \`0600\`; temporary configs are removed when Glow exits.
+- Share links contain credentials. Glow stores profile files with mode `0600` inside a mode `0700` directory.
+- Generated sing-box configs also contain credentials and are created with mode `0600`; temporary configs are removed when Glow exits.
 - Never paste real subscription links into issues, screenshots, logs or commits.
 - There is no Kill Switch in this MVP. If the engine exits, sing-box should clean up its TUN and proxy state; do not treat this as a firewall leak-prevention guarantee.
 - The systemd unit grants network administration capabilities for TUN routing and nftables. Review it before enabling on a production system.
 
 ## Development
 
-\`\`\`bash
+```bash
 cargo check --workspace
 cargo test --workspace
-\`\`\`
+```
+
+GitHub Actions also installs sing-box 1.14.11 and validates generated TUN, Reality/WebSocket and System Proxy configs.
 
 ## License
 
