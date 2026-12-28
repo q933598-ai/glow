@@ -58,7 +58,7 @@ enum CommandKind {
         #[arg(long, default_value = "default")]
         profile: String,
         /// Network mode.
-        #[arg(long, value_enum, default_value_t = ModeArg::Tun)]
+        #[arg(long, value_enum, default_value = "tun")]
         mode: ModeArg,
         /// Path or command name of the sing-box executable.
         #[arg(long, default_value = "sing-box")]
