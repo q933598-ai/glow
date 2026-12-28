@@ -394,13 +394,11 @@ Item {
                 Qt.callLater(() => profileNameField.focusField());
         }
 
-        MouseArea {
-            anchors.fill: parent
-            onClicked: root.importDialogOpen = false
-        }
-
+        // Match AngelOS's Polkit dialog pattern: do not put a full-screen
+        // MouseArea over the dialog, or it can steal clicks from TextInput.
         PxWindow {
             id: importDialog
+            z: 1
             anchors.centerIn: parent
             width: Skin.px(330)
             height: titleHeight + importColumn.implicitHeight + Skin.px(24)
