@@ -1,11 +1,12 @@
 use std::{
+    io,
     path::PathBuf,
     process::{Command, ExitCode},
 };
 
 use clap::{Parser, Subcommand, ValueEnum};
 use glow_core::ConnectionMode;
-use glow_daemon::{list_profiles, read_profile, run_link, run_profile, save_profile, validate_link};
+use glow_daemon::{list_profiles, run_profile, save_profile, validate_link};
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum ModeArg {
@@ -35,10 +36,10 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum CommandKind {
-    /// Save a VLESS share link as a private profile.
+    /// Save a VLESS share link as a private profile. Omit the link to enter it securely.
     Import {
-        /// VLESS share link. It is stored with owner-only permissions.
-        link: String,
+        /// Optional VLESS link. Prefer the hidden prompt to keep it out of shell history/process arguments.
+        link: Option<String>,
         /// Local profile name.
         #[arg(long, default_value = "default")]
         name: String,
@@ -49,12 +50,9 @@ enum CommandKind {
         #[arg(long)]
         force: bool,
     },
-    /// Connect in the foreground. Ctrl+C disconnects.
+    /// Connect a saved profile in the foreground. Ctrl+C disconnects.
     Connect {
-        /// Connect directly without saving the link.
-        #[arg(long, conflicts_with = "system")]
-        link: Option<String>,
-        /// Profile to load when --link is not supplied.
+        /// Profile to load.
         #[arg(long, default_value = "default")]
         profile: String,
         /// Network mode.
@@ -68,8 +66,9 @@ enum CommandKind {
         system: bool,
     },
     /// Validate a VLESS link and generated sing-box configuration without connecting.
+    /// Omit the link to enter it securely.
     Validate {
-        link: String,
+        link: Option<String>,
         #[arg(long, value_enum, default_value = "tun")]
         mode: ModeArg,
         #[arg(long, default_value = "sing-box")]
@@ -97,6 +96,14 @@ fn effective_uid() -> Option<u32> {
     line.split_whitespace().nth(2)?.parse().ok()
 }
 
+fn obtain_link(link: Option<String>) -> Result<String, String> {
+    match link {
+        Some(value) => Ok(value),
+        None => rpassword::prompt_password("Paste VLESS link (input hidden): ")
+            .map_err(|error| format!("could not read VLESS link: {error}")),
+    }
+}
+
 fn run() -> Result<(), String> {
     let cli = Cli::parse();
     match cli.command {
@@ -106,12 +113,12 @@ fn run() -> Result<(), String> {
             system,
             force,
         } => {
+            let link = obtain_link(link)?;
             let path = save_profile(&name, &link, system, force).map_err(|error| error.to_string())?;
             println!("Saved profile '{name}' to {}", path.display());
             println!("The share link is stored as a private file; do not share it.");
         }
         CommandKind::Connect {
-            link,
             profile,
             mode,
             engine,
@@ -120,7 +127,7 @@ fn run() -> Result<(), String> {
             let mode: ConnectionMode = mode.into();
             if mode == ConnectionMode::Tun && effective_uid() != Some(0) {
                 return Err(
-                    "TUN mode needs CAP_NET_ADMIN. Run with sudo, or use the systemd boot service."
+                    "TUN mode needs CAP_NET_ADMIN. Run with sudo and --system, or use the systemd boot service."
                         .to_owned(),
                 );
             }
@@ -131,21 +138,13 @@ fn run() -> Result<(), String> {
                 );
             }
 
-            let result = if let Some(link) = link {
-                run_link(&link, mode, &engine, system)
-            } else if system {
-                run_profile(&profile, mode, &engine, true)
-            } else {
-                let link = read_profile(&profile, false).map_err(|error| error.to_string())?;
-                run_link(&link, mode, &engine, false)
-            };
-
-            match result {
+            match run_profile(&profile, mode, &engine, system) {
                 Ok(_) => println!("Glow stopped."),
                 Err(error) => return Err(error.to_string()),
             }
         }
         CommandKind::Validate { link, mode, engine } => {
+            let link = obtain_link(link)?;
             validate_link(&link, mode.into(), &engine).map_err(|error| error.to_string())?;
             println!("VLESS link parsed and sing-box configuration validated successfully.");
         }
@@ -165,7 +164,10 @@ fn run() -> Result<(), String> {
                 .output()
                 .map_err(|error| format!("could not run systemctl: {error}"))?;
             let state = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-            println!("Glow system service: {}", if state.is_empty() { "unknown" } else { &state });
+            println!(
+                "Glow system service: {}",
+                if state.is_empty() { "unknown" } else { &state }
+            );
             if !output.status.success() {
                 println!("For a foreground session, use Ctrl+C in the terminal running 'glow connect'.");
             }
@@ -176,7 +178,9 @@ fn run() -> Result<(), String> {
                 .status()
                 .map_err(|error| format!("could not run systemctl: {error}"))?;
             if !status.success() {
-                return Err("could not stop glow.service; try: sudo systemctl stop glow.service".to_owned());
+                return Err(
+                    "could not stop glow.service; try: sudo systemctl stop glow.service".to_owned(),
+                );
             }
             println!("Glow system service stopped.");
         }
@@ -184,7 +188,12 @@ fn run() -> Result<(), String> {
             let version = Command::new(&engine)
                 .arg("version")
                 .output()
-                .map_err(|error| format!("{} was not found. Install sing-box first: {error}", engine.display()))?;
+                .map_err(|error| {
+                    format!(
+                        "{} was not found. Install sing-box first: {error}",
+                        engine.display()
+                    )
+                })?;
             if !version.status.success() {
                 return Err(format!("{} version check failed", engine.display()));
             }
