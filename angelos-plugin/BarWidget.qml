@@ -217,7 +217,7 @@ Item {
                         ? I18n.t("Выполняется действие…", "Working…")
                         : root.connected
                             ? I18n.t("Служба активна", "Service running")
-                            : root.serviceState === "failed"
+                            : (root.selectedMode === "tun" && root.serviceState === "failed")
                                 ? I18n.t("Ошибка запуска TUN", "TUN service failed")
                                 : root.statusKnown
                                     ? I18n.t("Отключено", "Disconnected")
