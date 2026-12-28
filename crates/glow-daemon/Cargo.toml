@@ -7,3 +7,5 @@ rust-version.workspace = true
 [dependencies]
 glow-core = { path = "../glow-core" }
 glow-ipc = { path = "../glow-ipc" }
+serde_json.workspace = true
+thiserror.workspace = true
