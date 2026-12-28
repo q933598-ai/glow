@@ -22,6 +22,10 @@ Item {
     property var profileNames: []
     property bool connected: false
     property bool statusKnown: false
+    property bool statusInitialized: false
+    property bool auraEnabled: readBooleanPreference("connection_aura", true)
+    property bool phonkEnabled: readBooleanPreference("connection_phonk", true)
+    property bool auraActive: false
     property string serviceState: ""
     property bool busy: false
     property bool importDialogOpen: false
@@ -52,6 +56,41 @@ Item {
     function savePreference(key, value) {
         if (plugin)
             plugin.set(key, value);
+    }
+
+    function readBooleanPreference(key, fallback) {
+        const defaultValue = fallback ? "true" : "false";
+        const value = plugin ? plugin.get(key, defaultValue) : defaultValue;
+        return value === true || value === 1 || value === "true" || value === "1";
+    }
+
+    function setAuraEnabled(value) {
+        auraEnabled = value;
+        savePreference("connection_aura", value ? "true" : "false");
+        if (!value)
+            auraActive = false;
+    }
+
+    function setPhonkEnabled(value) {
+        phonkEnabled = value;
+        savePreference("connection_phonk", value ? "true" : "false");
+    }
+
+    function showConnectionEffect() {
+        if (auraEnabled) {
+            auraActive = true;
+            auraTimer.restart();
+        }
+
+        if (phonkEnabled && !soundProcess.running) {
+            const soundUrl = String(Qt.resolvedUrl("assets/connect-phonk.wav"));
+            const soundPath = decodeURIComponent(soundUrl.replace(/^file:\/\//, ""));
+            soundProcess.exec([
+                "sh", "-c",
+                "if command -v pw-play >/dev/null 2>&1; then exec pw-play \"$1\"; elif command -v paplay >/dev/null 2>&1; then exec paplay \"$1\"; else exit 127; fi",
+                "glow", soundPath
+            ]);
+        }
     }
 
     function refreshProfiles() {
@@ -274,6 +313,32 @@ Item {
             actionProcess.exec(command);
     }
 
+    function restartCore() {
+        if (busy || !connected)
+            return;
+
+        busy = true;
+        lastMessage = "";
+        const command = selectedMode === "tun"
+            ? ["systemctl", "restart", "glow.service"]
+            : ["systemctl", "--user", "restart", serviceName()];
+
+        if (selectedMode === "tun") {
+            queuedPrivilegedCommand = command;
+            popup.visible = false;
+            authDelay.start();
+        } else {
+            actionProcess.exec(command);
+        }
+    }
+
+    function restartAngelOS() {
+        if (busy)
+            return;
+        popup.visible = false;
+        shellRestartDelay.start();
+    }
+
     function saveProfile() {
         const link = vlessLink.trim();
         const profile = newProfileName.trim();
@@ -312,7 +377,7 @@ Item {
         barInk: root.barInk
         icon: ""
         checked: root.barOpen
-        accent: root.connected
+        accent: false
         onClicked: popup.toggle()
     }
 
@@ -320,7 +385,7 @@ Item {
         visible: !root.mac
         anchors.centerIn: pixelButton
         iconPixel: Skin.px(2)
-        tint: root.connected ? Skin.ok : Skin.accent
+        tint: Skin.accent
     }
 
     Row {
@@ -339,7 +404,7 @@ Item {
             width: Skin.px(5)
             height: width
             radius: width / 2
-            color: root.connected ? Skin.ok : Skin.textFaint
+            color: root.connected ? Skin.accent : Skin.textFaint
             anchors.verticalCenter: parent.verticalCenter
         }
     }
@@ -508,7 +573,7 @@ Item {
                                 width: Skin.px(4)
                                 height: width
                                 radius: Skin.radius
-                                color: root.connected ? Skin.ok : Skin.textFaint
+                                color: root.connected ? Skin.accent : Skin.textFaint
                                 anchors.verticalCenter: parent.verticalCenter
                             }
                         }
@@ -701,7 +766,7 @@ Item {
                             width: statusLabel.implicitWidth + Skin.px(18)
                             height: Skin.px(24)
                             radius: Skin.cardRadius
-                            color: root.connected ? Qt.alpha(Skin.ok, 0.16) : root.busy ? Qt.alpha(Skin.warn, 0.16) : Theme.panelAlt
+                            color: root.connected ? Qt.alpha(Skin.accent, 0.16) : root.busy ? Qt.alpha(Skin.warn, 0.16) : Theme.panelAlt
                             Row {
                                 anchors.centerIn: parent
                                 spacing: Skin.px(5)
@@ -709,7 +774,7 @@ Item {
                                     width: Skin.px(7)
                                     height: width
                                     radius: Skin.radius
-                                    color: root.connected ? Skin.ok : root.busy ? Skin.warn : Skin.textFaint
+                                    color: root.connected ? Skin.accent : root.busy ? Skin.warn : Skin.textFaint
                                     anchors.verticalCenter: parent.verticalCenter
                                 }
                                 PxText {
@@ -724,7 +789,7 @@ Item {
                                                 : root.statusKnown
                                                     ? I18n.t("Отключено", "Disconnected")
                                                     : I18n.t("Проверка…", "Checking…")
-                                    color: root.connected ? Skin.ok : root.busy ? Skin.warn : Skin.ink(root.screenName)
+                                    color: root.connected ? Skin.accent : root.busy ? Skin.warn : Skin.ink(root.screenName)
                                     font.bold: true
                                 }
                             }
@@ -739,12 +804,102 @@ Item {
                         height: Skin.px(104)
                         anchors.horizontalCenter: parent.horizontalCenter
                         padding: 0
-                        pixelColor: Qt.alpha(root.connected ? Skin.ok : Skin.accent, 0.14)
+                        pixelColor: Qt.alpha(Skin.accent, 0.14)
+
+                        Item {
+                            id: auraLayer
+                            anchors.centerIn: parent
+                            width: Skin.px(138)
+                            height: Skin.px(138)
+                            visible: root.auraEnabled && root.auraActive
+
+                            Rectangle {
+                                id: auraHalo
+                                width: Skin.px(88)
+                                height: width
+                                anchors.centerIn: parent
+                                radius: width / 2
+                                color: Qt.alpha(Skin.accent, 0.14)
+                            }
+
+                            Rectangle {
+                                id: auraRing
+                                width: Skin.px(76)
+                                height: width
+                                anchors.centerIn: parent
+                                radius: width / 2
+                                color: "transparent"
+                                border.width: Skin.px(2)
+                                border.color: Skin.accent
+                                opacity: 0
+                            }
+
+                            Rectangle {
+                                id: auraRingSecond
+                                width: Skin.px(76)
+                                height: width
+                                anchors.centerIn: parent
+                                radius: width / 2
+                                color: "transparent"
+                                border.width: Skin.px(1)
+                                border.color: Skin.accent
+                                opacity: 0
+                            }
+
+                            SequentialAnimation {
+                                running: auraLayer.visible
+                                loops: Animation.Infinite
+                                NumberAnimation {
+                                    target: auraRing
+                                    property: "scale"
+                                    from: 0.72
+                                    to: 1.5
+                                    duration: 950
+                                    easing.type: Easing.OutCubic
+                                }
+                            }
+                            SequentialAnimation {
+                                running: auraLayer.visible
+                                loops: Animation.Infinite
+                                NumberAnimation {
+                                    target: auraRing
+                                    property: "opacity"
+                                    from: 0.65
+                                    to: 0
+                                    duration: 950
+                                }
+                            }
+                            SequentialAnimation {
+                                running: auraLayer.visible
+                                loops: Animation.Infinite
+                                PauseAnimation { duration: 380 }
+                                NumberAnimation {
+                                    target: auraRingSecond
+                                    property: "scale"
+                                    from: 0.72
+                                    to: 1.5
+                                    duration: 950
+                                    easing.type: Easing.OutCubic
+                                }
+                            }
+                            SequentialAnimation {
+                                running: auraLayer.visible
+                                loops: Animation.Infinite
+                                PauseAnimation { duration: 380 }
+                                NumberAnimation {
+                                    target: auraRingSecond
+                                    property: "opacity"
+                                    from: 0.45
+                                    to: 0
+                                    duration: 950
+                                }
+                            }
+                        }
 
                         GlowShield {
                             anchors.centerIn: parent
                             iconPixel: Skin.px(3)
-                            tint: root.connected ? Skin.ok : Skin.accent
+                            tint: Skin.accent
                         }
 
                         MouseArea {
@@ -839,9 +994,18 @@ Item {
                 padding: Skin.px(14)
                 pixelColor: Theme.panelAlt
 
-                Column {
+                Flickable {
+                    id: settingsScroller
                     anchors.fill: parent
-                    spacing: Skin.px(12)
+                    clip: true
+                    contentWidth: width
+                    contentHeight: settingsColumn.implicitHeight
+                    boundsBehavior: Flickable.StopAtBounds
+
+                    Column {
+                        id: settingsColumn
+                        width: settingsScroller.width
+                        spacing: Skin.px(12)
 
                     PxText {
                         kind: "title"
@@ -923,6 +1087,104 @@ Item {
                         icon: "plus"
                         text: I18n.t("Добавить VLESS-профиль", "Add VLESS profile")
                         onClicked: root.openImportDialog()
+                    }
+
+                    Rectangle {
+                        width: parent.width
+                        height: 1
+                        color: Skin.separator
+                    }
+
+                    PxText {
+                        text: I18n.t("Эффекты подключения", "Connection effects")
+                        color: Skin.ink(root.screenName)
+                        font.bold: true
+                    }
+
+                    Row {
+                        width: parent.width
+                        spacing: Skin.px(8)
+                        PxText {
+                            width: parent.width - Skin.px(94)
+                            text: I18n.t("Аура на 4 секунды", "4-second aura")
+                            color: Skin.textDim
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+                        PxButton {
+                            compact: true
+                            flat: true
+                            text: root.auraEnabled ? I18n.t("ВКЛ", "ON") : I18n.t("ВЫКЛ", "OFF")
+                            checked: root.auraEnabled
+                            onClicked: root.setAuraEnabled(!root.auraEnabled)
+                        }
+                    }
+
+                    Row {
+                        width: parent.width
+                        spacing: Skin.px(8)
+                        PxText {
+                            width: parent.width - Skin.px(94)
+                            text: I18n.t("Фонк при подключении · 4 сек.", "Phonk on connect · 4 sec.")
+                            color: Skin.textDim
+                            anchors.verticalCenter: parent.verticalCenter
+                        }
+                        PxButton {
+                            compact: true
+                            flat: true
+                            text: root.phonkEnabled ? I18n.t("ВКЛ", "ON") : I18n.t("ВЫКЛ", "OFF")
+                            checked: root.phonkEnabled
+                            onClicked: root.setPhonkEnabled(!root.phonkEnabled)
+                        }
+                    }
+
+                    Rectangle {
+                        width: parent.width
+                        height: 1
+                        color: Skin.separator
+                    }
+
+                    PxText {
+                        text: I18n.t("Управление", "Management")
+                        color: Skin.ink(root.screenName)
+                        font.bold: true
+                    }
+
+                    PxText {
+                        text: I18n.t(
+                            "Сейчас Glow использует sing-box. Xray, tun2proxy и собственное TUN-ядро требуют отдельных backend и пока не переключаются.",
+                            "Glow currently uses sing-box. Xray, tun2proxy and a built-in TUN engine need separate backends and cannot be switched yet."
+                        )
+                        color: Skin.textDim
+                        wrapMode: Text.WordWrap
+                    }
+
+                    PxButton {
+                        flat: true
+                        compact: true
+                        icon: "refresh-cw"
+                        text: I18n.t("Перезапустить ядро", "Restart core")
+                        enabled: root.connected && !root.busy
+                        onClicked: root.restartCore()
+                    }
+
+                    PxButton {
+                        flat: true
+                        compact: true
+                        icon: "refresh-cw"
+                        text: I18n.t("Перезапустить Glow / AngelOS", "Restart Glow / AngelOS")
+                        enabled: !root.busy
+                        onClicked: root.restartAngelOS()
+                    }
+
+                    PxText {
+                        kind: "tiny"
+                        text: I18n.t(
+                            "Перезапуск интерфейса перезагрузит оболочку AngelOS целиком, не только плагин Glow.",
+                            "Restarting the interface reloads the whole AngelOS shell, not just the Glow plugin."
+                        )
+                        color: Skin.textFaint
+                        wrapMode: Text.WordWrap
+                    }
                     }
                 }
             }
@@ -1021,8 +1283,12 @@ Item {
         stderr: StdioCollector { id: statusError }
         onExited: exitCode => {
             const state = statusOutput.text.trim();
+            const wasConnected = root.connected;
             root.serviceState = state;
             root.connected = exitCode === 0 && state === "active";
+            if (root.statusInitialized && !wasConnected && root.connected)
+                root.showConnectionEffect();
+            root.statusInitialized = true;
             root.statusKnown = true;
             if (state === "failed" && root.selectedMode === "tun")
                 root.lastMessage = I18n.t(
@@ -1069,6 +1335,34 @@ Item {
             } else {
                 root.lastMessage = importError.text.trim() || importOutput.text.trim() || I18n.t("Не удалось сохранить профиль.", "Could not save the profile.");
             }
+        }
+    }
+
+    Timer {
+        id: auraTimer
+        interval: 4000
+        repeat: false
+        onTriggered: root.auraActive = false
+    }
+
+    Process {
+        id: soundProcess
+    }
+
+    Timer {
+        id: shellRestartDelay
+        interval: 350
+        repeat: false
+        onTriggered: shellRestartProcess.exec([
+            "qs", "-c", "angelos", "ipc", "call", "angelos", "reload"
+        ])
+    }
+
+    Process {
+        id: shellRestartProcess
+        onExited: exitCode => {
+            if (exitCode !== 0)
+                root.lastMessage = I18n.t("Не удалось перезапустить AngelOS.", "Could not reload AngelOS.");
         }
     }
 
