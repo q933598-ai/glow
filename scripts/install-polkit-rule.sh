@@ -18,5 +18,5 @@ fi
 
 sudo install -Dm644 "$SOURCE" "$DEST"
 printf 'Installed limited Polkit rule: %s\n' "$DEST"
-printf 'Only start/stop of glow.service is allowed without a password for active local wheel users.\n'
+printf 'Only start/stop/restart of glow.service is allowed without a password for active local wheel users.\n'
 printf 'Polkit monitors this directory and loads the rule automatically.\n'
