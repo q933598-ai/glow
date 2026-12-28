@@ -16,7 +16,8 @@ Glow is designed as a standalone Linux service with a native AngelOS panel plugi
 - [x] Run sing-box from the Rust CLI.
 - [x] Preflight the VLESS outbound through a temporary loopback proxy before applying TUN routes or desktop proxy settings.
 - [x] Provide a systemd unit template for TUN autostart.
-- [ ] Persistent daemon IPC and live AngelOS panel state.
+- [x] AngelOS panel popup with profile import, mode selection, status and start/stop controls.
+- [ ] Persistent daemon IPC for independent lifecycle and live event streaming.
 - [ ] Subscription URL refresh and multi-profile UI.
 - [ ] Test against real provider profiles on Arch/CachyOS.
 
@@ -54,15 +55,27 @@ sudo pacman -S sing-box
 
 System Proxy runs inside the logged-in desktop session and should **not** be started with sudo.
 
-Import a profile. Glow prompts for the VLESS link with terminal echo disabled:
+Import a profile from the terminal (the link prompt is hidden):
 
-\`\`\`bash
+```bash
 glow import --name default
+```
+
+For the AngelOS panel popup, install the user unit once from the repository root:
+
+```bash
+mkdir -p ~/.config/systemd/user
+install -Dm644 systemd/glow-user@.service ~/.config/systemd/user/glow-user@.service
+systemctl --user daemon-reload
+```
+
+After that, the shield popup can import a profile, select it, and start/stop its System Proxy session. The panel stores profiles under `~/.config/glow/profiles/` (or `$XDG_CONFIG_HOME/glow/profiles/`) with mode `0600`. The CLI foreground command remains available:
+
+```bash
 glow connect --profile default --mode system-proxy
-\`\`\`
+```
 
-Press \`Ctrl+C\` to stop the foreground connection. Glow stores the profile under \`~/.config/glow/profiles/\` (or \`$XDG_CONFIG_HOME/glow/profiles/\`) with mode \`0600\`.
-
+Press `Ctrl+C` to stop a foreground connection. The panel-managed connection is owned by `systemd --user`, so it survives a Quickshell reload.
 ## Quick start — TUN
 
 TUN mode needs root or \`CAP_NET_ADMIN\`. For a one-time foreground test, import a system profile and connect it:
@@ -147,27 +160,33 @@ glow stop
 
 \`\`\`text
 AngelOS / Quickshell (QML plugin)
-  panel shield · popup · settings · manager window
-                  │
-                  │ planned local IPC
+  shield · popup · settings · profile import
+       │                      │
+       │ System Proxy         │ TUN (Polkit)
+       ▼                      ▼
+  systemd --user        systemd system service
+  glow-user@.service       glow.service
+       │                      │
+       └──────────┬───────────┘
                   ▼
-             glow-daemon (Rust)
-  profiles · preflight · engine lifecycle · network policy
+             glow CLI (Rust)
+  profiles · preflight · engine lifecycle
                   │
                   ▼
            sing-box (external engine)
-  VLESS · TLS/Reality · transport · TUN / mixed proxy
+  VLESS · TLS/Reality · transports · TUN / mixed proxy
                   │
                   ▼
              Linux networking
 \`\`\`
 
-Glow owns share-link parsing, profile storage, configuration generation, preflight, process management and CLI in Rust. QML is only the native AngelOS panel and UI.
+Glow owns share-link parsing, profile storage, configuration generation, preflight, process management and CLI in Rust. QML is the native AngelOS UI. The first panel version controls the existing CLI through systemd units; a persistent authenticated daemon/IPC transport is still planned.
 
 ## Security notes
 
 - Share links contain credentials. Glow stores profile files with mode \`0600\` inside a mode \`0700\` directory.
 - Generated sing-box configs also contain credentials and are created with mode \`0600\`; temporary configs are removed when Glow exits.
+- The AngelOS password-style field masks the link on screen and sends it to the CLI over stdin; the secret still exists briefly in Quickshell process memory while importing.
 - Never paste real subscription links into issues, screenshots, logs or commits.
 - There is no Kill Switch in this MVP. The preflight avoids enabling routes when the initial server check fails, but it does not prevent leaks if the connection drops after it has started.
 - The systemd unit grants network administration capabilities for TUN routing and nftables. Review it before enabling on a production system.
