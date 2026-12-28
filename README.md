@@ -32,6 +32,12 @@ TUN continues to use the separate system profile named `default`; it is shown as
 
 The popup is native QML and uses the existing Glow CLI/systemd controls. It does not create a separate desktop application window. Its shield and server rack are custom AngelOS pixel bitmaps; text uses the shell's `PxText` font roles and native pixel-grid sizes. Surfaces use AngelOS `Theme.panel` / `Theme.panelAlt` tokens and a Wayland blur region, so their opacity follows the desktop's transparency and blur settings.
 
+When a connection changes from disconnected to active, the power control shows a short four-second accent-colored aura. An original four-second phonk-style beat can play at the same time. Aura and sound have separate persistent toggles in Settings; audio playback uses `pw-play` or `paplay` when available.
+
+The Settings page can restart the active systemd connection service and reload the AngelOS shell. The latter reloads the whole shell, not only Glow. TUN restart is limited by the installed Polkit rule to `glow.service`.
+
+Glow currently supports **sing-box only**. Happ documents additional TUN implementations such as Xray, tun2proxy and its own built-in TUN core, but those are not drop-in executables for Glow. Each needs its own config generator, process lifecycle and routing integration; the current UI therefore does not pretend those cores are selectable yet.
+
 ## Requirements
 
 - Linux.
