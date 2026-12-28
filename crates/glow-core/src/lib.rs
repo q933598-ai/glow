@@ -87,7 +87,7 @@ pub enum VlessParseError {
     UnsupportedSecurity(String),
     #[error("Reality links must include the pbk public key")]
     MissingRealityPublicKey,
-    #[error("Reality short ID must be hexadecimal and at most 8 characters")]
+    #[error("Reality short ID must be hexadecimal and at most 16 characters (8 bytes)")]
     InvalidRealityShortId,
     #[error("unsupported VLESS transport: {0}")]
     UnsupportedTransport(String),
@@ -176,7 +176,7 @@ impl VlessProfile {
                         .filter(|value| !value.is_empty())
                         .ok_or(VlessParseError::MissingRealityPublicKey)?;
                     let short_id = param_any(&params, &["sid", "shortid"]).unwrap_or("");
-                    if short_id.len() > 8 || !short_id.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    if short_id.len() > 16 || !short_id.bytes().all(|b| b.is_ascii_hexdigit()) {
                         return Err(VlessParseError::InvalidRealityShortId);
                     }
                     tls["reality"] = json!({
@@ -362,6 +362,28 @@ mod tests {
         assert_eq!(profile.outbound["transport"]["type"], "ws");
         assert_eq!(profile.outbound["transport"]["path"], "/gate");
         assert_eq!(profile.outbound["transport"]["headers"]["Host"], "cdn.example.org");
+    }
+
+    #[test]
+    fn accepts_reality_short_id_up_to_eight_bytes_and_grpc_service_name() {
+        let link = format!(
+            "vless://{UUID}@edge.example.org:443?encryption=none&security=reality&sni=cdn.example.org&fp=firefox&pbk=PUBLICKEY&sid=0123456789abcdef&type=grpc&serviceName=livestreamcontent"
+        );
+        let profile = VlessProfile::parse(&link).expect("16-character Reality short ID is valid");
+        assert_eq!(profile.outbound["tls"]["reality"]["short_id"], "0123456789abcdef");
+        assert_eq!(profile.outbound["transport"]["type"], "grpc");
+        assert_eq!(profile.outbound["transport"]["service_name"], "livestreamcontent");
+    }
+
+    #[test]
+    fn rejects_reality_short_id_longer_than_eight_bytes() {
+        let link = format!(
+            "vless://{UUID}@edge.example.org:443?security=reality&pbk=PUBLICKEY&sid=0123456789abcdef01"
+        );
+        assert!(matches!(
+            VlessProfile::parse(&link),
+            Err(VlessParseError::InvalidRealityShortId)
+        ));
     }
 
     #[test]
