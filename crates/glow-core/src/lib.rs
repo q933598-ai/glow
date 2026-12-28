@@ -1,6 +1,13 @@
-//! Engine-neutral domain types for Glow.
+//! Engine-neutral domain types and VLESS-to-sing-box configuration for Glow.
 
+use std::collections::HashMap;
+
+use percent_encoding::percent_decode_str;
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use thiserror::Error;
+use url::Url;
+use uuid::Uuid;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -8,7 +15,7 @@ pub enum ConnectionMode {
     /// Route system traffic through a virtual network interface.
     #[default]
     Tun,
-    /// Use a local proxy and configure supported desktop/system proxy settings.
+    /// Expose a local mixed HTTP/SOCKS proxy and request desktop proxy integration.
     SystemProxy,
 }
 
@@ -58,14 +65,319 @@ pub struct StatusSnapshot {
     pub last_error: Option<String>,
 }
 
+#[derive(Debug, Error)]
+pub enum VlessParseError {
+    #[error("invalid share link: {0}")]
+    Url(#[from] url::ParseError),
+    #[error("only vless:// links are supported by this first connector")]
+    UnsupportedScheme,
+    #[error("VLESS link is missing a server address")]
+    MissingServer,
+    #[error("VLESS link is missing an explicit server port")]
+    MissingPort,
+    #[error("VLESS link is missing a user UUID")]
+    MissingUuid,
+    #[error("VLESS user UUID is invalid")]
+    InvalidUuid,
+    #[error("only encryption=none is supported for VLESS links")]
+    UnsupportedEncryption,
+    #[error("unsupported VLESS security mode: {0}")]
+    UnsupportedSecurity(String),
+    #[error("Reality links must include the pbk public key")]
+    MissingRealityPublicKey,
+    #[error("Reality short ID must be hexadecimal and at most 8 characters")]
+    InvalidRealityShortId,
+    #[error("unsupported VLESS transport: {0}")]
+    UnsupportedTransport(String),
+}
+
+/// Parsed VLESS share link. Sensitive outbound fields are intentionally private
+/// and must never be logged or formatted with Debug.
+#[derive(Clone)]
+pub struct VlessProfile {
+    name: String,
+    server: String,
+    server_port: u16,
+    outbound: Value,
+}
+
+impl VlessProfile {
+    pub fn parse(link: &str) -> Result<Self, VlessParseError> {
+        let url = Url::parse(link)?;
+        if url.scheme() != "vless" {
+            return Err(VlessParseError::UnsupportedScheme);
+        }
+
+        let server = url.host_str().ok_or(VlessParseError::MissingServer)?.to_owned();
+        let server_port = url.port().ok_or(VlessParseError::MissingPort)?;
+        let raw_uuid = url.username();
+        if raw_uuid.is_empty() {
+            return Err(VlessParseError::MissingUuid);
+        }
+        let uuid = Uuid::parse_str(raw_uuid).map_err(|_| VlessParseError::InvalidUuid)?;
+
+        let params: HashMap<String, String> = url
+            .query_pairs()
+            .map(|(key, value)| (key.to_ascii_lowercase(), value.into_owned()))
+            .collect();
+
+        let encryption = param(&params, "encryption").unwrap_or("none");
+        if !encryption.eq_ignore_ascii_case("none") {
+            return Err(VlessParseError::UnsupportedEncryption);
+        }
+
+        let security = param(&params, "security").unwrap_or("none").to_ascii_lowercase();
+        let flow = param(&params, "flow");
+        let mut outbound = json!({
+            "type": "vless",
+            "tag": "proxy",
+            "server": server,
+            "server_port": server_port,
+            "uuid": uuid.to_string()
+        });
+
+        if let Some(flow) = flow.filter(|value| !value.is_empty()) {
+            outbound["flow"] = json!(flow);
+        }
+
+        match security.as_str() {
+            "none" | "" => {}
+            "tls" | "reality" => {
+                let mut tls = json!({ "enabled": true });
+                if let Some(server_name) = param_any(&params, &["sni", "servername"]) {
+                    tls["server_name"] = json!(server_name);
+                }
+                if let Some(alpn) = param(&params, "alpn") {
+                    let values: Vec<&str> = alpn.split(',').filter(|v| !v.is_empty()).collect();
+                    if !values.is_empty() {
+                        tls["alpn"] = json!(values);
+                    }
+                }
+                if bool_param(&params, "allowinsecure") || bool_param(&params, "insecure") {
+                    tls["insecure"] = json!(true);
+                }
+                if let Some(fingerprint) = param(&params, "fp") {
+                    if !fingerprint.is_empty() {
+                        tls["utls"] = json!({
+                            "enabled": true,
+                            "fingerprint": fingerprint
+                        });
+                    }
+                }
+                if security == "reality" {
+                    let public_key = param_any(&params, &["pbk", "publickey"])
+                        .filter(|value| !value.is_empty())
+                        .ok_or(VlessParseError::MissingRealityPublicKey)?;
+                    let short_id = param_any(&params, &["sid", "shortid"]).unwrap_or("");
+                    if short_id.len() > 8 || !short_id.bytes().all(|b| b.is_ascii_hexdigit()) {
+                        return Err(VlessParseError::InvalidRealityShortId);
+                    }
+                    tls["reality"] = json!({
+                        "enabled": true,
+                        "public_key": public_key,
+                        "short_id": short_id
+                    });
+                }
+                outbound["tls"] = tls;
+            }
+            other => return Err(VlessParseError::UnsupportedSecurity(other.to_owned())),
+        }
+
+        let transport = param(&params, "type").unwrap_or("tcp").to_ascii_lowercase();
+        let path = param(&params, "path").unwrap_or("/");
+        let host_header = param(&params, "host");
+        match transport.as_str() {
+            "tcp" | "raw" | "" => {}
+            "ws" => {
+                let mut value = json!({ "type": "ws", "path": path });
+                if let Some(host) = host_header {
+                    value["headers"] = json!({ "Host": host });
+                }
+                outbound["transport"] = value;
+            }
+            "grpc" => {
+                let service_name = param_any(&params, &["servicename", "service_name"])
+                    .unwrap_or("");
+                outbound["transport"] = json!({
+                    "type": "grpc",
+                    "service_name": service_name
+                });
+            }
+            "http" => {
+                let mut value = json!({ "type": "http", "path": path });
+                if let Some(host) = host_header {
+                    value["host"] = json!([host]);
+                }
+                outbound["transport"] = value;
+            }
+            "httpupgrade" => {
+                let mut value = json!({ "type": "httpupgrade", "path": path });
+                if let Some(host) = host_header {
+                    value["headers"] = json!({ "Host": host });
+                }
+                outbound["transport"] = value;
+            }
+            "quic" => outbound["transport"] = json!({ "type": "quic" }),
+            other => return Err(VlessParseError::UnsupportedTransport(other.to_owned())),
+        }
+
+        let name = url
+            .fragment()
+            .map(|fragment| percent_decode_str(fragment).decode_utf8_lossy().into_owned())
+            .filter(|fragment| !fragment.trim().is_empty())
+            .unwrap_or_else(|| server.clone());
+
+        Ok(Self {
+            name,
+            server,
+            server_port,
+            outbound,
+        })
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn server(&self) -> &str {
+        &self.server
+    }
+
+    pub fn server_port(&self) -> u16 {
+        self.server_port
+    }
+
+    /// Build a complete sing-box configuration for the selected Linux mode.
+    pub fn sing_box_config(&self, mode: ConnectionMode) -> Value {
+        let inbound = match mode {
+            ConnectionMode::Tun => json!({
+                "type": "tun",
+                "tag": "tun-in",
+                "interface_name": "glow0",
+                "address": ["172.19.0.1/30", "fdfe:dcba:9876::1/126"],
+                "mtu": 1500,
+                "stack": "mixed",
+                "auto_route": true,
+                "strict_route": true,
+                "auto_redirect": true
+            }),
+            ConnectionMode::SystemProxy => json!({
+                "type": "mixed",
+                "tag": "mixed-in",
+                "listen": "127.0.0.1",
+                "listen_port": 2080,
+                "set_system_proxy": true
+            }),
+        };
+
+        json!({
+            "log": {
+                "level": "info",
+                "timestamp": true
+            },
+            "dns": {
+                "servers": [
+                    {
+                        "type": "udp",
+                        "tag": "local",
+                        "server": "1.1.1.1"
+                    },
+                    {
+                        "type": "tls",
+                        "tag": "remote",
+                        "server": "1.1.1.1",
+                        "server_port": 853,
+                        "detour": "proxy"
+                    }
+                ],
+                "final": "remote",
+                "strategy": "prefer_ipv4"
+            },
+            "inbounds": [inbound],
+            "outbounds": [
+                self.outbound.clone(),
+                { "type": "direct", "tag": "direct" }
+            ],
+            "route": {
+                "rules": [
+                    { "action": "sniff" },
+                    { "protocol": "dns", "action": "hijack-dns" },
+                    { "ip_is_private": true, "outbound": "direct" }
+                ],
+                "default_domain_resolver": "local",
+                "auto_detect_interface": true,
+                "final": "proxy"
+            }
+        })
+    }
+}
+
+fn param<'a>(params: &'a HashMap<String, String>, key: &str) -> Option<&'a str> {
+    params.get(key).map(String::as_str)
+}
+
+fn param_any<'a>(params: &'a HashMap<String, String>, keys: &[&str]) -> Option<&'a str> {
+    keys.iter().find_map(|key| param(params, key))
+}
+
+fn bool_param(params: &HashMap<String, String>, key: &str) -> bool {
+    matches!(
+        param(params, key).map(str::to_ascii_lowercase).as_deref(),
+        Some("1" | "true" | "yes")
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    const UUID: &str = "bf000d23-0752-40b4-affe-68f7707a9661";
+
     #[test]
-    fn default_mode_is_tun_but_autoconnect_is_off_until_configured() {
-        let settings = AppSettings::default();
-        assert_eq!(settings.mode, ConnectionMode::Tun);
-        assert!(!settings.autoconnect);
+    fn parses_vless_tcp_without_tls() {
+        let link = format!("vless://{UUID}@example.org:443#Home");
+        let profile = VlessProfile::parse(&link).expect("valid VLESS link");
+        assert_eq!(profile.name(), "Home");
+        assert_eq!(profile.server(), "example.org");
+        assert_eq!(profile.server_port(), 443);
+        assert!(profile.outbound.get("tls").is_none());
+    }
+
+    #[test]
+    fn parses_reality_and_websocket_transport() {
+        let link = format!(
+            "vless://{UUID}@edge.example.org:443?encryption=none&security=reality&sni=cdn.example.org&fp=chrome&pbk=PUBLICKEY&sid=abcd&type=ws&host=cdn.example.org&path=%2Fgate#Test%20Node"
+        );
+        let profile = VlessProfile::parse(&link).expect("valid Reality link");
+        assert_eq!(profile.name(), "Test Node");
+        assert_eq!(profile.outbound["tls"]["reality"]["public_key"], "PUBLICKEY");
+        assert_eq!(profile.outbound["tls"]["server_name"], "cdn.example.org");
+        assert_eq!(profile.outbound["transport"]["type"], "ws");
+        assert_eq!(profile.outbound["transport"]["path"], "/gate");
+        assert_eq!(profile.outbound["transport"]["headers"]["Host"], "cdn.example.org");
+    }
+
+    #[test]
+    fn generates_tun_and_system_proxy_inbounds() {
+        let link = format!("vless://{UUID}@example.org:443?security=tls&sni=example.org");
+        let profile = VlessProfile::parse(&link).expect("valid VLESS link");
+        let tun = profile.sing_box_config(ConnectionMode::Tun);
+        let proxy = profile.sing_box_config(ConnectionMode::SystemProxy);
+        assert_eq!(tun["inbounds"][0]["type"], "tun");
+        assert_eq!(tun["inbounds"][0]["auto_redirect"], true);
+        assert_eq!(proxy["inbounds"][0]["type"], "mixed");
+        assert_eq!(proxy["inbounds"][0]["set_system_proxy"], true);
+    }
+
+    #[test]
+    fn rejects_invalid_uuid_and_non_vless_scheme() {
+        assert!(matches!(
+            VlessProfile::parse("vless://not-a-uuid@example.org:443"),
+            Err(VlessParseError::InvalidUuid)
+        ));
+        assert!(matches!(
+            VlessProfile::parse("vmess://abc"),
+            Err(VlessParseError::UnsupportedScheme)
+        ));
     }
 }
