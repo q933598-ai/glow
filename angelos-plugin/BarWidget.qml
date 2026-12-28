@@ -186,7 +186,7 @@ Item {
         const next = profileGroups.slice();
         next.push({
             id: id,
-            name: I18n.t("Группа ", "Group ") + next.length + 1,
+            name: I18n.t("Группа ", "Group ") + (next.length + 1),
             profiles: []
         });
         profileGroups = next;
@@ -530,7 +530,7 @@ Item {
                         id: groupScroller
                         visible: root.selectedMode === "system-proxy"
                         width: parent.width
-                        height: parent.height - Skin.px(78)
+                        height: parent.height - Skin.px(105)
                         clip: true
                         contentWidth: width
                         contentHeight: groupsColumn.implicitHeight
@@ -570,7 +570,7 @@ Item {
                                             font.bold: true
                                             verticalAlignment: Text.AlignVCenter
                                             elide: Text.ElideRight
-                                            width: parent.width - Skin.px(72)
+                                            width: parent.width - Skin.px(88)
                                         }
 
                                         Text {
@@ -631,7 +631,8 @@ Item {
 
                                                 MouseArea {
                                                     anchors.fill: parent
-                                                    cursorShape: Qt.PointingHandCursor
+                                                    enabled: !root.busy && !root.connected
+                                                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
                                                     onClicked: root.chooseProfile(profileName)
                                                 }
                                             }
@@ -830,21 +831,6 @@ Item {
                         color: Skin.textDim
                         font.pixelSize: Skin.px(9)
                         wrapMode: Text.WordWrap
-                    }
-
-                    Item { width: 1; height: 1 }
-                    PxButton {
-                        width: parent.width
-                        accent: !root.connected
-                        danger: root.connected
-                        enabled: !root.busy && (root.selectedMode === "tun" || root.profileNames.indexOf(root.selectedProfile) >= 0)
-                        text: root.busy
-                            ? I18n.t("Подожди…", "Working…")
-                            : root.connected
-                                ? I18n.t("Отключить", "Disconnect")
-                                : I18n.t("Подключить", "Connect")
-                        icon: root.connected ? "power-off" : "shield-check"
-                        onClicked: root.toggleConnection()
                     }
 
                     PxText {
