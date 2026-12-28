@@ -169,14 +169,48 @@ Linux TUN already uses sing-box `auto_redirect`, which the sing-box documentatio
 
 TUN is the mode used by the system boot service. System Proxy is session-scoped and should be started by the logged-in user so desktop proxy settings can be applied to that session.
 
+## Per-application routing (Linux TUN)
+
+Glow can generate three application-routing policies using sing-box process-name rules:
+
+| Mode | Behavior |
+| --- | --- |
+| `global` | All public traffic goes through VLESS (the default). |
+| `bypass-selected` | All public traffic goes through VLESS except the selected processes. |
+| `only-selected` | Only the selected processes go through VLESS; other public traffic is direct. |
+
+The selected process names are applied to both traffic routing and DNS routing. Private/LAN IP destinations remain direct in every mode. Process matching is supported by sing-box on Linux; names must match the actual process names, not necessarily the display names shown in the application launcher.
+
+List process names with:
+
+```bash
+ps -eo comm= | sort -u
+```
+
+Examples for a system TUN profile:
+
+```bash
+# Everything through VPN except Firefox and Discord
+sudo glow connect --system --profile default --mode tun \
+  --routing-mode bypass-selected \
+  --process-name firefox --process-name discord
+
+# Only Firefox through VPN; other public traffic is direct
+sudo glow connect --system --profile default --mode tun \
+  --routing-mode only-selected \
+  --process-name firefox
+```
+
+Per-application routing currently applies to foreground TUN connections. System Proxy does not support this policy, and the AngelOS systemd popup still uses the default global policy; persistent settings and the application picker are planned for the next GUI/daemon milestone.
+
 ## Commands
 
 ```text
 glow doctor
-glow validate [vless-link] [--mode tun|system-proxy]
+glow validate [vless-link] [--mode tun|system-proxy] [--routing-mode global|bypass-selected|only-selected] [--process-name NAME]
 glow import [vless-link] [--name default] [--system] [--stdin] [--force]
 glow profiles [--system]
-glow connect [--profile default] [--mode tun|system-proxy] [--system]
+glow connect [--profile default] [--mode tun|system-proxy] [--system] [--routing-mode global|bypass-selected|only-selected] [--process-name NAME]
 glow status
 glow stop
 ```
