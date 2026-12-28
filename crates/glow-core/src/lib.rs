@@ -107,7 +107,7 @@ impl VlessProfile {
     pub fn parse(link: &str) -> Result<Self, VlessParseError> {
         // Clipboard managers sometimes add surrounding whitespace or a UTF-8 BOM.
         let link = link.trim().trim_start_matches('\u{feff}').trim();
-        if !link.to_ascii_lowercase().starts_with("vless://") {
+        if !link.contains("://") {
             return Err(VlessParseError::MissingScheme);
         }
         let url = Url::parse(link)?;
