@@ -8,4 +8,5 @@ repository.workspace = true
 [dependencies]
 glow-core = { path = "../glow-core" }
 serde_json.workspace = true
+ctrlc = "3"
 thiserror.workspace = true
