@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell.Io
 import qs.config
 import qs.services
 import qs.widgets
@@ -12,99 +13,364 @@ Item {
     property var barWindow
     property int hpad: -1
     property bool barInk: false
+
+    property string selectedProfile: plugin ? plugin.get("profile", "default") : "default"
+    property string selectedMode: plugin ? plugin.get("mode", "system-proxy") : "system-proxy"
+    property var profileNames: []
+    property bool connected: false
+    property bool statusKnown: false
+    property bool busy: false
+    property bool showImport: false
+    property string newProfileName: "default"
+    property string vlessLink: ""
+    property string pendingImportLink: ""
+    property string pendingImportName: ""
+    property string lastMessage: ""
+
     readonly property bool mac: Skin.mac
-    readonly property bool barOpen: pop.visible
+    readonly property bool barOpen: popup.visible
     readonly property string icon: "shield"
     readonly property string text: ""
 
-    implicitWidth: Skin.px(20)
-    implicitHeight: mac ? Skin.px(18) : Skin.px(20)
+    implicitWidth: mac ? macRow.implicitWidth + Skin.px(5) : pixelButton.implicitWidth
+    implicitHeight: mac ? Skin.px(18) : pixelButton.implicitHeight
 
-    // Pixel look: a small theme-aware shield. Skin.text automatically follows
-    // the active light/dark appearance; the inner fill is blended with Skin.surface.
-    Canvas {
-        id: shield
-        visible: !root.mac
-        anchors.centerIn: parent
-        width: Skin.px(16)
-        height: Skin.px(16)
-        renderStrategy: Canvas.Cooperative
-        onPaint: {
-            const ctx = getContext("2d");
-            ctx.clearRect(0, 0, width, height);
-            ctx.imageSmoothingEnabled = false;
-            const outer = ["...###...", "..#####..", ".#######.", ".#######.", ".#######.", ".#######.", "..#####..", "...###...", "....#...."];
-            const inner = [".........", "...###...", "..#####..", "..#####..", "..#####..", "...###...", "....#....", ".........", "........."];
-            const cellW = width / 9;
-            const cellH = height / 9;
-            ctx.fillStyle = Skin.text;
-            for (let y = 0; y < outer.length; y++) {
-                for (let x = 0; x < outer[y].length; x++) {
-                    if (outer[y][x] === "#") ctx.fillRect(Math.floor(x * cellW), Math.floor(y * cellH), Math.ceil(cellW), Math.ceil(cellH));
-                }
-            }
-            ctx.fillStyle = Skin.mix(Skin.text, Skin.surface, 0.68);
-            for (let y = 0; y < inner.length; y++) {
-                for (let x = 0; x < inner[y].length; x++) {
-                    if (inner[y][x] === "#") ctx.fillRect(Math.floor(x * cellW), Math.floor(y * cellH), Math.ceil(cellW), Math.ceil(cellH));
-                }
-            }
-        }
-        Connections {
-            target: Skin
-            function onDarkChanged() { shield.requestPaint(); }
-            function onAccentChanged() { shield.requestPaint(); }
-        }
+    function serviceName() {
+        return "glow-user@" + selectedProfile + ".service";
     }
 
-    // Golden Gate uses a monochrome line glyph, not pixel art.
-    MacIcon {
+    function savePreference(key, value) {
+        if (plugin)
+            plugin.set(key, value);
+    }
+
+    function refreshProfiles() {
+        if (!profilesProcess.running)
+            profilesProcess.exec(["glow", "profiles"]);
+    }
+
+    function refreshStatus() {
+        if (statusProcess.running || busy)
+            return;
+        const command = selectedMode === "tun"
+            ? ["systemctl", "is-active", "glow.service"]
+            : ["systemctl", "--user", "is-active", serviceName()];
+        statusProcess.exec(command);
+    }
+
+    function chooseMode(value) {
+        selectedMode = value;
+        savePreference("mode", value);
+        refreshStatus();
+    }
+
+    function chooseProfile(value) {
+        selectedProfile = value;
+        savePreference("profile", value);
+        refreshStatus();
+    }
+
+    function toggleConnection() {
+        if (busy)
+            return;
+
+        if (selectedMode === "system-proxy" && !/^[A-Za-z0-9_-]{1,48}$/.test(selectedProfile)) {
+            lastMessage = I18n.t("Некорректное имя профиля.", "Invalid profile name.");
+            return;
+        }
+
+        busy = true;
+        lastMessage = "";
+        let command;
+        if (selectedMode === "tun") {
+            // The TUN unit is system-wide and reads /etc/glow/profiles/default.vless.
+            command = ["pkexec", "systemctl", connected ? "stop" : "start", "glow.service"];
+        } else {
+            command = ["systemctl", "--user", connected ? "stop" : "start", serviceName()];
+        }
+        actionProcess.exec(command);
+    }
+
+    function saveProfile() {
+        const profile = newProfileName.trim();
+        const link = vlessLink.trim();
+        if (!/^[A-Za-z0-9_-]{1,48}$/.test(profile)) {
+            lastMessage = I18n.t("Имя: латинские буквы, цифры, дефис или подчёркивание.", "Use letters, numbers, - or _ for the profile name.");
+            return;
+        }
+        if (!link) {
+            lastMessage = I18n.t("Вставь VLESS-ссылку.", "Paste a VLESS share link.");
+            return;
+        }
+
+        pendingImportName = profile;
+        pendingImportLink = link;
+        busy = true;
+        lastMessage = "";
+        importer.exec(["glow", "import", "--name", pendingImportName, "--stdin"]);
+    }
+
+    PxButton {
+        id: pixelButton
+        visible: !root.mac
+        anchors.fill: parent
+        compact: true
+        flat: true
+        hpad: root.hpad
+        barInk: root.barInk
+        icon: "shield"
+        checked: root.barOpen
+        accent: root.connected
+        onClicked: popup.toggle()
+    }
+
+    Row {
+        id: macRow
         visible: root.mac
         anchors.centerIn: parent
-        name: "shield"
-        size: Skin.px(16)
-        stroke: 2
-        color: Skin.ink(root.screenName)
+        spacing: Skin.px(4)
+        MacIcon {
+            name: "shield"
+            size: Skin.px(16)
+            stroke: 2
+            color: Skin.ink(root.screenName)
+            anchors.verticalCenter: parent.verticalCenter
+        }
+        Rectangle {
+            width: Skin.px(5)
+            height: width
+            radius: width / 2
+            color: root.connected ? Skin.ok : Skin.textFaint
+            anchors.verticalCenter: parent.verticalCenter
+        }
     }
 
     MouseArea {
-        id: hot
+        visible: root.mac
         anchors.fill: parent
-        hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        onClicked: pop.toggle()
+        onClicked: popup.toggle()
     }
 
-    LazyPopup {
-        id: pop
+    BarPopup {
+        id: popup
         panelId: "glow"
         anchorItem: root
-        warm: hot.containsMouse
-        BarPopup {
-            panelId: "glow"
-            anchorItem: root
-            above: BarLayout.bottom && !root.mac
-            title: Skin.title("glow")
-            icon: "shield"
-            contentWidth: Skin.px(250)
-            contentHeight: Skin.px(116)
-            Column {
-                anchors.fill: parent
+        above: BarLayout.bottom && !root.mac
+        title: Skin.title("glow")
+        icon: "shield"
+        contentWidth: Skin.px(310)
+        contentHeight: Skin.px(root.showImport ? 390 : 230)
+
+        Column {
+            anchors.fill: parent
+            anchors.margins: Skin.px(12)
+            spacing: Skin.px(8)
+
+            Row {
+                width: parent.width
                 spacing: Skin.px(8)
+                Rectangle {
+                    width: Skin.px(8)
+                    height: width
+                    radius: width / 2
+                    color: root.connected ? Skin.ok : root.busy ? Skin.warn : Skin.textFaint
+                    anchors.verticalCenter: parent.verticalCenter
+                }
                 PxText {
-                    text: I18n.t("Glow ещё настраивается", "Glow is being set up")
+                    text: root.busy
+                        ? I18n.t("Выполняется действие…", "Working…")
+                        : root.connected
+                            ? I18n.t("Подключено", "Connected")
+                            : root.statusKnown
+                                ? I18n.t("Отключено", "Disconnected")
+                                : I18n.t("Проверка состояния…", "Checking status…")
                     kind: "title"
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                Item { width: 1; height: 1 }
+            }
+
+            PxSegmented {
+                width: parent.width
+                model: [
+                    { label: I18n.t("Прокси", "Proxy"), value: "system-proxy" },
+                    { label: "TUN", value: "tun" }
+                ]
+                currentValue: root.selectedMode
+                onActivated: value => root.chooseMode(value)
+            }
+
+            PxText {
+                width: parent.width
+                visible: root.selectedMode === "tun"
+                text: I18n.t(
+                    "TUN использует системный профиль default из /etc/glow/profiles. Запуск запросит права администратора.",
+                    "TUN uses the system profile 'default' from /etc/glow/profiles and asks for administrator authorization."
+                )
+                kind: "tiny"
+                color: Skin.textDim
+                wrapMode: Text.WordWrap
+            }
+
+            PxCombo {
+                width: parent.width
+                visible: root.selectedMode === "system-proxy"
+                model: root.profileNames.map(name => ({ label: name, value: name }))
+                currentValue: root.selectedProfile
+                placeholder: I18n.t("Нет сохранённых профилей", "No saved profiles")
+                onActivated: value => root.chooseProfile(value)
+            }
+
+            PxButton {
+                width: parent.width
+                accent: !root.connected
+                danger: root.connected
+                enabled: !root.busy && (root.selectedMode === "tun" || root.profileNames.indexOf(root.selectedProfile) >= 0)
+                text: root.busy
+                    ? I18n.t("Подожди…", "Working…")
+                    : root.connected
+                        ? I18n.t("Отключить", "Disconnect")
+                        : I18n.t("Подключить", "Connect")
+                icon: root.connected ? "power-off" : "shield-check"
+                onClicked: root.toggleConnection()
+            }
+
+            PxButton {
+                width: parent.width
+                flat: true
+                compact: true
+                icon: root.showImport ? "chevron-up" : "plus"
+                text: root.showImport
+                    ? I18n.t("Скрыть импорт", "Hide import")
+                    : I18n.t("Добавить VLESS-профиль", "Add VLESS profile")
+                onClicked: root.showImport = !root.showImport
+            }
+
+            Column {
+                width: parent.width
+                visible: root.showImport
+                spacing: Skin.px(6)
+
+                PxField {
+                    width: parent.width
+                    text: root.newProfileName
+                    placeholder: I18n.t("Имя профиля", "Profile name")
+                    onEdited: root.newProfileName = text
+                }
+                PxField {
+                    width: parent.width
+                    password: true
+                    keepFocus: true
+                    text: root.vlessLink
+                    placeholder: I18n.t("VLESS-ссылка (скрытый ввод)", "VLESS link (hidden)")
+                    onEdited: root.vlessLink = text
+                }
+                PxButton {
+                    width: parent.width
+                    compact: true
+                    accent: true
+                    enabled: !root.busy
+                    text: I18n.t("Сохранить профиль", "Save profile")
+                    icon: "save"
+                    onClicked: root.saveProfile()
                 }
                 PxText {
                     width: parent.width
-                    text: I18n.t(
-                        "Панель подключится к системному демону после реализации IPC.",
-                        "The panel will connect to the system daemon once IPC is implemented."
-                    )
-                    color: Skin.textDim
+                    visible: root.lastMessage !== ""
+                    text: root.lastMessage
+                    color: root.lastMessage.indexOf("Saved profile") >= 0 || root.lastMessage.indexOf("сохранён") >= 0 ? Skin.ok : Skin.textDim
+                    kind: "tiny"
                     wrapMode: Text.WordWrap
                 }
             }
+
+            PxText {
+                width: parent.width
+                visible: !root.showImport && root.lastMessage !== ""
+                text: root.lastMessage
+                color: Skin.textDim
+                kind: "tiny"
+                wrapMode: Text.WordWrap
+            }
         }
+    }
+
+    Process {
+        id: profilesProcess
+        stdout: StdioCollector { id: profilesOutput }
+        stderr: StdioCollector { id: profilesError }
+        onExited: exitCode => {
+            const raw = profilesOutput.text.trim();
+            if (exitCode === 0 && raw !== "" && raw !== "No profiles found.") {
+                root.profileNames = raw.split(/\r?\n/).map(name => name.trim()).filter(name => name !== "");
+                if (root.profileNames.indexOf(root.selectedProfile) < 0 && root.profileNames.length > 0)
+                    root.chooseProfile(root.profileNames[0]);
+            } else {
+                root.profileNames = [];
+                if (exitCode !== 0)
+                    root.lastMessage = profilesError.text.trim() || I18n.t("Не удалось прочитать профили. Проверь установку Glow.", "Could not read profiles. Check the Glow installation.");
+            }
+        }
+    }
+
+    Process {
+        id: statusProcess
+        stdout: StdioCollector { id: statusOutput }
+        stderr: StdioCollector { id: statusError }
+        onExited: exitCode => {
+            const state = statusOutput.text.trim();
+            root.connected = exitCode === 0 && state === "active";
+            root.statusKnown = true;
+            if (exitCode !== 0 && statusError.text.trim().indexOf("could not be found") >= 0)
+                root.lastMessage = I18n.t("Не найден user-unit. Инструкция есть в настройках Glow.", "User service unit not found. See Glow settings for setup.");
+        }
+    }
+
+    Process {
+        id: actionProcess
+        stdout: StdioCollector { id: actionOutput }
+        stderr: StdioCollector { id: actionError }
+        onExited: exitCode => {
+            root.busy = false;
+            if (exitCode !== 0)
+                root.lastMessage = actionError.text.trim() || actionOutput.text.trim() || I18n.t("Команда завершилась с ошибкой.", "The command failed.");
+            else
+                root.lastMessage = "";
+            Qt.callLater(root.refreshStatus);
+        }
+    }
+
+    Process {
+        id: importer
+        stdinEnabled: true
+        stdout: StdioCollector { id: importOutput }
+        stderr: StdioCollector { id: importError }
+        onStarted: write(root.pendingImportLink + "\n")
+        onExited: exitCode => {
+            root.busy = false;
+            root.pendingImportLink = "";
+            root.pendingImportName = "";
+            root.vlessLink = "";
+            if (exitCode === 0) {
+                root.lastMessage = I18n.t("Профиль сохранён.", "Profile saved.");
+                root.newProfileName = "default";
+                root.refreshProfiles();
+            } else {
+                root.lastMessage = importError.text.trim() || importOutput.text.trim() || I18n.t("Не удалось сохранить профиль.", "Could not save the profile.");
+            }
+        }
+    }
+
+    Timer {
+        interval: 5000
+        repeat: true
+        running: root.visible
+        onTriggered: root.refreshStatus()
+    }
+
+    Component.onCompleted: {
+        refreshProfiles();
+        refreshStatus();
     }
 }
