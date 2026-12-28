@@ -1,4 +1,5 @@
 use std::{
+    io,
     path::PathBuf,
     process::{Command, ExitCode},
 };
@@ -45,6 +46,9 @@ enum CommandKind {
         /// Store under /etc/glow/profiles for the system boot service (requires root).
         #[arg(long)]
         system: bool,
+        /// Read one VLESS link from stdin (for GUI integrations; avoids putting secrets in argv).
+        #[arg(long, conflicts_with = "link")]
+        stdin: bool,
         /// Replace an existing profile.
         #[arg(long)]
         force: bool,
@@ -98,9 +102,19 @@ fn effective_uid() -> Option<u32> {
     line.split_whitespace().nth(2)?.parse().ok()
 }
 
-fn obtain_link(link: Option<String>) -> Result<String, String> {
+fn obtain_link(link: Option<String>, stdin_mode: bool) -> Result<String, String> {
     match link {
         Some(value) => Ok(value),
+        None if stdin_mode => {
+            let mut value = String::new();
+            io::stdin()
+                .read_line(&mut value)
+                .map_err(|error| format!("could not read VLESS link from stdin: {error}"))?;
+            if value.trim().is_empty() {
+                return Err("no VLESS link was received on stdin".to_owned());
+            }
+            Ok(value)
+        }
         None => rpassword::prompt_password("Paste VLESS link (input hidden): ")
             .map_err(|error| format!("could not read VLESS link: {error}")),
     }
@@ -113,9 +127,10 @@ fn run() -> Result<(), String> {
             link,
             name,
             system,
+            stdin,
             force,
         } => {
-            let link = obtain_link(link)?;
+            let link = obtain_link(link, stdin)?;
             let path = save_profile(&name, &link, system, force).map_err(|error| error.to_string())?;
             println!("Saved profile '{name}' to {}", path.display());
             println!("The share link is stored as a private file; do not share it.");
@@ -147,7 +162,7 @@ fn run() -> Result<(), String> {
             }
         }
         CommandKind::Validate { link, mode, engine } => {
-            let link = obtain_link(link)?;
+            let link = obtain_link(link, false)?;
             validate_link(&link, mode.into(), &engine).map_err(|error| error.to_string())?;
             println!("VLESS link parsed and sing-box configuration validated successfully.");
         }
