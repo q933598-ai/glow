@@ -16,3 +16,12 @@ jobs:
         run: cargo check --workspace
       - name: Test workspace
         run: cargo test --workspace
+
+      - name: Install sing-box 1.14.11
+        run: curl -fsSL https://sing-box.app/install.sh | sudo sh -s -- --version 1.14.11
+      - name: Validate generated TUN configuration
+        run: cargo run --quiet -p glow-cli -- validate 'vless://00000000-0000-0000-0000-000000000001@example.com:443?security=tls&sni=example.com' --mode tun
+      - name: Validate generated Reality WebSocket configuration
+        run: cargo run --quiet -p glow-cli -- validate 'vless://00000000-0000-0000-0000-000000000001@example.com:443?security=reality&sni=example.com&fp=chrome&pbk=jNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0&sid=abcd&type=ws&host=example.com&path=%2Fedge#CI' --mode tun
+      - name: Validate generated System Proxy configuration
+        run: cargo run --quiet -p glow-cli -- validate 'vless://00000000-0000-0000-0000-000000000001@example.com:443?security=tls&sni=example.com' --mode system-proxy
