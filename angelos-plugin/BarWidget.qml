@@ -451,7 +451,12 @@ Item {
 
         onVisibleChanged: {
             if (visible)
-                Qt.callLater(() => profileNameField.focusField());
+                Qt.callLater(() => {
+                    if (root.selectedMode === "tun")
+                        vlessLinkField.focusField();
+                    else
+                        profileNameField.focusField();
+                });
         }
 
         // Match AngelOS's Polkit dialog pattern: do not put a full-screen
