@@ -76,7 +76,9 @@ install -Dm644 systemd/glow-user@.service ~/.config/systemd/user/glow-user@.serv
 systemctl --user daemon-reload
 ```
 
-After that, the shield popup can import a profile, select it, and start/stop its System Proxy session. The panel stores profiles under `~/.config/glow/profiles/` (or `$XDG_CONFIG_HOME/glow/profiles/`) with mode `0600`. The CLI foreground command remains available:
+After that, the shield popup can import a profile, select it, and start/stop its System Proxy session. In the import dialog, select **System Proxy** first to save a user profile under `~/.config/glow/profiles/` (or `$XDG_CONFIG_HOME/glow/profiles/`) with mode `0600`.
+
+For TUN, select **TUN** in the popup before opening the import dialog. The **Save for TUN** action requests Polkit authorization and writes the link as the system profile `/etc/glow/profiles/default.vless`, which is the file read by `glow.service`. After the import succeeds, press **Connect** in the popup. The CLI foreground command remains available:
 
 ```bash
 glow connect --profile default --mode system-proxy
