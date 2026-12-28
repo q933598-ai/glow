@@ -52,14 +52,13 @@ Install the engine:
 sudo pacman -S sing-box
 ```
 
-Install the AngelOS plugin from the repository root:
+Install and register the AngelOS plugin from the repository root:
 
 ```bash
-mkdir -p ~/.config/angelos/plugins/glow
-cp -a angelos-plugin/. ~/.config/angelos/plugins/glow/
+bash scripts/install-angelos-plugin.sh
 ```
 
-Enable Glow in AngelOS → Settings → Plugins if it is not enabled automatically.
+The installer copies the plugin to `~/.config/angelos/plugins/glow`, validates its manifest and asks the running AngelOS shell to rescan the plugin registry. Then open AngelOS → Settings → Plugins and enable Glow.
 
 System Proxy runs inside the logged-in desktop session and should **not** be started with sudo.
 
