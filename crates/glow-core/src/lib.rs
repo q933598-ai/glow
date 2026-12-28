@@ -311,7 +311,8 @@ impl VlessProfile {
                         ],
                         "domain": ["challenges.cloudflare.com"],
                         "action": "route",
-                        "server": "local"
+                        "server": "local",
+                        "strategy": "ipv4_only"
                     }
                 ],
                 "final": "remote",
@@ -450,6 +451,7 @@ mod tests {
         let dns_rule = &config["dns"]["rules"][0];
         assert_eq!(dns_rule["action"], "route");
         assert_eq!(dns_rule["server"], "local");
+        assert_eq!(dns_rule["strategy"], "ipv4_only");
         assert!(dns_rule["domain_suffix"]
             .as_array()
             .expect("DNS domain suffixes")
