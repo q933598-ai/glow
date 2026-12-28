@@ -324,7 +324,7 @@ impl VlessProfile {
                     }
                 ],
                 "final": "remote",
-                "strategy": "prefer_ipv4"
+                "strategy": "ipv4_only"
             },
             "inbounds": [inbound],
             "outbounds": [
@@ -470,6 +470,7 @@ mod tests {
             .any(|domain| domain == "chatgpt.com"));
         assert_eq!(config["route"]["final"], "proxy");
         assert_eq!(config["dns"]["final"], "remote");
+        assert_eq!(config["dns"]["strategy"], "ipv4_only");
     }
 
     #[test]
