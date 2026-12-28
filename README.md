@@ -22,7 +22,8 @@ Glow is designed as a standalone Linux service with a native AngelOS panel plugi
 ## Requirements
 
 - Linux.
-- Rust 1.85+ to build Glow.
+- sing-box 1.14.11+ (Arch/CachyOS: `sudo pacman -S sing-box`). The Arch Extra package is currently available as `sing-box`.
+- Rust 1.85+ and Cargo to build Glow.
 - sing-box **1.14.11 stable or newer** installed as a separate executable.
 - TUN mode: root or \`CAP_NET_ADMIN\`, plus \`/dev/net/tun\`.
 - System Proxy mode: a supported logged-in desktop session. The mixed sing-box inbound requests system proxy setup and cleanup; applications that ignore the system proxy may still connect directly.
@@ -32,6 +33,15 @@ sing-box is an external networking engine, not embedded into Glow. Its VLESS out
 - [TLS / Reality](https://sing-box.sagernet.org/en/docs/configuration/shared/tls/)
 - [TUN inbound](https://sing-box.sagernet.org/configuration/inbound/tun/)
 - [Mixed inbound / System Proxy](https://sing-box.sagernet.org/en/docs/configuration/inbound/mixed/)
+
+## Build Glow
+
+```bash
+git clone https://github.com/q933598-ai/glow.git
+cd glow
+cargo build --release
+sudo install -Dm755 target/release/glow /usr/bin/glow
+```
 
 ## Quick start — connect directly
 
@@ -77,6 +87,8 @@ For system-wide boot autostart, save a profile under \`/etc/glow/profiles\`:
 
 \`\`\`bash
 sudo glow import --system --name default 'vless://UUID@server.example:443?security=reality&sni=server.example&fp=chrome&pbk=PUBLIC_KEY&sid=SHORT_ID&type=tcp&flow=xtls-rprx-vision#My%20Server'
+sudo install -Dm644 systemd/glow.service /etc/systemd/system/glow.service
+sudo systemctl daemon-reload
 sudo systemctl enable --now glow.service
 sudo systemctl status glow.service
 \`\`\`
