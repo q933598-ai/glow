@@ -20,6 +20,9 @@
 - [x] Check outbound reachability before enabling TUN routes or desktop proxy settings
 - [x] Add TUN systemd boot service template
 - [ ] Verify on a real CachyOS/Arch machine with a real VLESS test profile
+- [ ] Add an Xray backend with its own VLESS config generator and lifecycle tests
+- [ ] Design a real TUN-core abstraction before exposing sing-box, Xray or tun2proxy selection in the UI
+- [ ] Evaluate a native Glow TUN backend; Happ's built-in TUN core is not an external dependency
 - [ ] Add VMess, Trojan and Shadowsocks links
 
 ## Phase 2 — Daemon and IPC
@@ -40,6 +43,8 @@
 ## Phase 4 — AngelOS
 
 - [x] Add a theme-aware shield widget and compact popup
+- [x] Add a four-second connection aura with a separately configurable sound cue
+- [x] Add guarded systemd core restart and AngelOS shell reload actions
 - [x] Add profile import through stdin and profile selection
 - [x] Add System Proxy user-unit and TUN system-service controls
 - [ ] Replace direct CLI/systemd calls with authenticated daemon IPC
