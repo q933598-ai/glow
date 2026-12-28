@@ -563,14 +563,25 @@ Item {
                                             onClicked: root.toggleGroup(groupDelegate.groupData.id)
                                         }
 
-                                        Text {
-                                            text: groupDelegate.groupData.name
-                                            color: Skin.ink(root.screenName)
-                                            font.pixelSize: Skin.px(13)
-                                            font.bold: true
-                                            verticalAlignment: Text.AlignVCenter
-                                            elide: Text.ElideRight
+                                        Item {
                                             width: parent.width - Skin.px(88)
+                                            height: parent.height
+
+                                            Text {
+                                                anchors.fill: parent
+                                                text: groupDelegate.groupData.name
+                                                color: root.selectedGroupId === groupDelegate.groupData.id ? "#c9beff" : Skin.ink(root.screenName)
+                                                font.pixelSize: Skin.px(13)
+                                                font.bold: true
+                                                verticalAlignment: Text.AlignVCenter
+                                                elide: Text.ElideRight
+                                            }
+
+                                            MouseArea {
+                                                anchors.fill: parent
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: root.chooseGroup(groupDelegate.groupData.id)
+                                            }
                                         }
 
                                         Text {
