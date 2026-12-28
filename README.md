@@ -14,6 +14,7 @@ Glow is designed as a standalone Linux service with a native AngelOS panel plugi
 - [x] Store profiles with owner-only permissions.
 - [x] Validate generated config using \`sing-box check\`.
 - [x] Run sing-box from the Rust CLI.
+- [x] Support GUI profile import over stdin without exposing the VLESS link in argv.
 - [x] Preflight the VLESS outbound through a temporary loopback proxy before applying TUN routes or desktop proxy settings.
 - [x] Provide a systemd unit template for TUN autostart.
 - [x] AngelOS panel popup with profile import, mode selection, status and start/stop controls.
@@ -85,7 +86,7 @@ sudo glow import --system --name test
 sudo glow connect --system --profile test --mode tun
 \`\`\`
 
-Press \`Ctrl+C\` to stop the foreground connection.
+Press `Ctrl+C` to stop the foreground connection. For the AngelOS popup's TUN option, use the system profile name `default` and install the system unit; the popup starts/stops it through Polkit.
 
 ## Boot autostart (before graphical login)
 
@@ -115,7 +116,7 @@ The system service uses \`/etc/glow/profiles/default.vless\`; it does not read a
 
 ## Secure profile input
 
-When the link is omitted from \`glow import\` or \`glow validate\`, Glow asks for it with terminal echo disabled. This avoids putting the secret link in shell history and the process argument list.
+When the link is omitted from \`glow import\` or \`glow validate\`, Glow asks for it with terminal echo disabled. This avoids putting the secret link in shell history and the process argument list. The AngelOS popup uses `glow import --stdin`; the link travels through the process input stream instead.
 
 Passing a real link as a positional argument may expose it in shell history and process listings. Prefer the hidden prompt. Never share real links in issues, screenshots or commits.
 
@@ -147,7 +148,7 @@ TUN is the mode used by the system boot service. System Proxy is session-scoped 
 \`\`\`text
 glow doctor
 glow validate [vless-link] [--mode tun|system-proxy]
-glow import [vless-link] [--name default] [--system] [--force]
+glow import [vless-link] [--name default] [--system] [--stdin] [--force]
 glow profiles [--system]
 glow connect [--profile default] [--mode tun|system-proxy] [--system]
 glow status
