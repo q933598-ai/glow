@@ -78,7 +78,13 @@ This is a supervised foreground process. systemd owns its process group and rest
 
 ## Planned IPC
 
-The existing \`glow-ipc\` crate defines versioned messages, but a Unix socket transport and authorization are not implemented yet. Until that is done, the AngelOS plugin is a visual skeleton and cannot control the VPN.
+The existing \`glow-ipc\` crate defines versioned messages, but a Unix socket transport and authorization are not implemented yet. The AngelOS panel currently controls the runtime through existing commands and systemd:
+
+- System Proxy: `systemctl --user start|stop glow-user@<profile>.service`, using `systemd/glow-user@.service`.
+- TUN: `pkexec systemctl start|stop glow.service`; the service reads `/etc/glow/profiles/default.vless`.
+- Profile import: the popup passes the VLESS link to `glow import --stdin`, avoiding command-line arguments.
+
+The existing IPC message crate has no Unix socket transport, authorization or persistent daemon yet. The panel does not depend on a long-running Glow daemon at this stage.
 
 ## Failure behavior
 
