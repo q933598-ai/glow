@@ -10,7 +10,7 @@ Column {
 
     PxGroup {
         title: I18n.t("Glow VPN", "Glow VPN")
-        icon: "shield"
+        icon: "lock"
         width: parent.width
 
         PxText {
@@ -26,7 +26,7 @@ Column {
 
     PxGroup {
         title: I18n.t("System Proxy", "System Proxy")
-        icon: "network"
+        icon: "wifi"
         width: parent.width
 
         PxText {
@@ -57,7 +57,7 @@ Column {
 
     PxGroup {
         title: "TUN"
-        icon: "route"
+        icon: "plug"
         width: parent.width
 
         PxText {
