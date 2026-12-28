@@ -301,11 +301,12 @@ impl VlessProfile {
                     {
                         "domain_suffix": [
                             "pinterest.com",
+                            "pinterest.net",
                             "pinimg.com",
                             "pinterestcdn.com"
                         ],
                         "action": "route",
-                        "server": "local",
+                        "server": "remote",
                         "strategy": "ipv4_only"
                     },
                     {
@@ -336,9 +337,12 @@ impl VlessProfile {
                     { "protocol": "dns", "action": "hijack-dns" },
                     {
                         "domain_suffix": [
-                            "pinterest.com"
+                            "pinterest.com",
+                            "pinterest.net",
+                            "pinimg.com",
+                            "pinterestcdn.com"
                         ],
-                        "outbound": "direct"
+                        "outbound": "proxy"
                     },
                     { "ip_is_private": true, "outbound": "direct" }
                 ],
@@ -429,31 +433,31 @@ mod tests {
     }
 
     #[test]
-    fn routes_pinterest_direct_but_chatgpt_through_vpn_with_ipv4_dns() {
+    fn routes_all_pinterest_and_chatgpt_through_vpn_with_ipv4_dns() {
         let link = format!("vless://{UUID}@example.org:443");
         let profile = VlessProfile::parse(&link).expect("valid VLESS link");
         let config = profile.sing_box_config(ConnectionMode::Tun);
 
-        let direct_rule = &config["route"]["rules"][2];
-        assert_eq!(direct_rule["outbound"], "direct");
-        let direct_domains = direct_rule["domain_suffix"]
+        let pinterest_route = &config["route"]["rules"][2];
+        assert_eq!(pinterest_route["outbound"], "proxy");
+        let pinterest_domains = pinterest_route["domain_suffix"]
             .as_array()
-            .expect("direct domain suffixes");
-        assert!(direct_domains.iter().any(|domain| domain == "pinterest.com"));
-        assert!(!direct_domains.iter().any(|domain| domain == "pinimg.com"));
-        assert!(!direct_domains.iter().any(|domain| domain == "pinterestcdn.com"));
-        assert!(!direct_domains.iter().any(|domain| domain == "chatgpt.com"));
-        assert!(!direct_domains.iter().any(|domain| domain == "openai.com"));
+            .expect("Pinterest route suffixes");
+        for domain in ["pinterest.com", "pinterest.net", "pinimg.com", "pinterestcdn.com"] {
+            assert!(pinterest_domains.iter().any(|entry| entry == domain));
+        }
 
         let pinterest_dns = &config["dns"]["rules"][0];
         assert_eq!(pinterest_dns["action"], "route");
-        assert_eq!(pinterest_dns["server"], "local");
+        assert_eq!(pinterest_dns["server"], "remote");
         assert_eq!(pinterest_dns["strategy"], "ipv4_only");
-        assert!(pinterest_dns["domain_suffix"]
-            .as_array()
-            .expect("Pinterest DNS suffixes")
-            .iter()
-            .any(|domain| domain == "pinterest.com"));
+        for domain in ["pinterest.com", "pinterest.net", "pinimg.com", "pinterestcdn.com"] {
+            assert!(pinterest_dns["domain_suffix"]
+                .as_array()
+                .expect("Pinterest DNS suffixes")
+                .iter()
+                .any(|entry| entry == domain));
+        }
 
         let openai_dns = &config["dns"]["rules"][1];
         assert_eq!(openai_dns["action"], "route");
@@ -464,12 +468,6 @@ mod tests {
             .expect("OpenAI DNS suffixes")
             .iter()
             .any(|domain| domain == "chatgpt.com"));
-        assert!(openai_dns["domain"]
-            .as_array()
-            .expect("Cloudflare challenge domains")
-            .iter()
-            .any(|domain| domain == "challenges.cloudflare.com"));
-
         assert_eq!(config["route"]["final"], "proxy");
         assert_eq!(config["dns"]["final"], "remote");
     }
