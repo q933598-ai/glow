@@ -1,0 +1,13 @@
+/* Glow VPN: allow the logged-in wheel user to start/stop only glow.service.
+ * This does not grant general root access or permission to edit the unit/profile.
+ */
+polkit.addRule(function(action, subject) {
+    if (action.id === "org.freedesktop.systemd1.manage-units" &&
+        action.lookup("unit") === "glow.service" &&
+        (action.lookup("verb") === "start" || action.lookup("verb") === "stop") &&
+        subject.active &&
+        subject.local &&
+        subject.isInGroup("wheel")) {
+        return polkit.Result.YES;
+    }
+});
