@@ -503,8 +503,10 @@ Item {
                                     color: Skin.textDim
                                 }
                             }
-                            PxText {
-                                text: "●"
+                            Rectangle {
+                                width: Skin.px(4)
+                                height: width
+                                radius: Skin.radius
                                 color: root.connected ? Skin.ok : Skin.textFaint
                                 anchors.verticalCenter: parent.verticalCenter
                             }
@@ -740,7 +742,7 @@ Item {
 
                         GlowShield {
                             anchors.centerIn: parent
-                            iconPixel: Skin.px(2)
+                            iconPixel: Skin.px(3)
                             tint: root.connected ? Skin.ok : Skin.accent
                         }
 
