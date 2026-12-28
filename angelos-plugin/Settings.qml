@@ -78,8 +78,17 @@ Column {
         PxText {
             width: parent.width
             text: I18n.t(
-                "После этого TUN можно включать из popup. AngelOS запросит права администратора через polkit. Системный профиль default отличается от пользовательских профилей System Proxy.",
-                "After setup, TUN can be toggled from the popup. AngelOS requests administrator access through polkit. The system profile 'default' is separate from user profiles used by System Proxy."
+                "После этого TUN можно включать из popup. Системный профиль default отличается от пользовательских профилей System Proxy.",
+                "After setup, TUN can be toggled from the popup. The system profile 'default' is separate from user profiles used by System Proxy."
+            )
+            color: Skin.textDim
+            wrapMode: Text.WordWrap
+        }
+        PxText {
+            width: parent.width
+            text: I18n.t(
+                "Чтобы подключать и отключать TUN без пароля, один раз выполни в корне репозитория: bash scripts/install-polkit-rule.sh. Правило разрешает только start/stop glow.service для активных локальных пользователей группы wheel.",
+                "To start and stop TUN without a password, run once from the repository root: bash scripts/install-polkit-rule.sh. The rule only allows start/stop of glow.service for active local users in the wheel group."
             )
             color: Skin.textDim
             wrapMode: Text.WordWrap
