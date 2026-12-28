@@ -5,8 +5,8 @@ use std::{
 };
 
 use clap::{Parser, Subcommand, ValueEnum};
-use glow_core::ConnectionMode;
-use glow_daemon::{list_profiles, run_profile, save_profile, validate_link};
+use glow_core::{ConnectionMode, RoutingMode, RoutingSettings};
+use glow_daemon::{list_profiles, run_profile_with_routing, save_profile, validate_link_with_routing};
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum ModeArg {
@@ -19,6 +19,24 @@ impl From<ModeArg> for ConnectionMode {
         match value {
             ModeArg::Tun => Self::Tun,
             ModeArg::SystemProxy => Self::SystemProxy,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum, Default)]
+enum RoutingModeArg {
+    #[default]
+    Global,
+    BypassSelected,
+    OnlySelected,
+}
+
+impl From<RoutingModeArg> for RoutingMode {
+    fn from(value: RoutingModeArg) -> Self {
+        match value {
+            RoutingModeArg::Global => Self::Global,
+            RoutingModeArg::BypassSelected => Self::BypassSelected,
+            RoutingModeArg::OnlySelected => Self::OnlySelected,
         }
     }
 }
@@ -70,6 +88,12 @@ enum CommandKind {
         /// Skip the outbound preflight check (advanced; may activate routes when the server is unreachable).
         #[arg(long)]
         skip_preflight: bool,
+        /// Application routing policy (TUN mode only).
+        #[arg(long, value_enum, default_value = "global")]
+        routing_mode: RoutingModeArg,
+        /// Process name to include in the selected application-routing policy. Repeat for multiple apps.
+        #[arg(long = "process-name")]
+        process_names: Vec<String>,
     },
     /// Validate a VLESS link and generated sing-box configuration without connecting.
     /// Omit the link to enter it securely.
@@ -79,6 +103,12 @@ enum CommandKind {
         mode: ModeArg,
         #[arg(long, default_value = "sing-box")]
         engine: PathBuf,
+        /// Application routing policy (TUN mode only).
+        #[arg(long, value_enum, default_value = "global")]
+        routing_mode: RoutingModeArg,
+        /// Process name to include in the selected application-routing policy. Repeat for multiple apps.
+        #[arg(long = "process-name")]
+        process_names: Vec<String>,
     },
     /// List saved profile names.
     Profiles {
@@ -141,6 +171,8 @@ fn run() -> Result<(), String> {
             engine,
             system,
             skip_preflight,
+            routing_mode,
+            process_names,
         } => {
             let mode: ConnectionMode = mode.into();
             if mode == ConnectionMode::Tun && effective_uid() != Some(0) {
@@ -156,15 +188,37 @@ fn run() -> Result<(), String> {
                 );
             }
 
-            match run_profile(&profile, mode, &engine, system, skip_preflight) {
+            let routing = RoutingSettings {
+                mode: routing_mode.into(),
+                selected_processes: process_names,
+            };
+            match run_profile_with_routing(
+                &profile,
+                mode,
+                &engine,
+                system,
+                skip_preflight,
+                &routing,
+            ) {
                 Ok(_) => println!("Glow stopped."),
                 Err(error) => return Err(error.to_string()),
             }
         }
-        CommandKind::Validate { link, mode, engine } => {
+        CommandKind::Validate {
+            link,
+            mode,
+            engine,
+            routing_mode,
+            process_names,
+        } => {
             let link = obtain_link(link, false)?;
-            validate_link(&link, mode.into(), &engine).map_err(|error| error.to_string())?;
-            println!("VLESS link parsed and sing-box configuration validated successfully.");
+            let routing = RoutingSettings {
+                mode: routing_mode.into(),
+                selected_processes: process_names,
+            };
+            validate_link_with_routing(&link, mode.into(), &engine, &routing)
+                .map_err(|error| error.to_string())?;
+            println!("VLESS link and routing configuration validated successfully.");
         }
         CommandKind::Profiles { system } => {
             let profiles = list_profiles(system).map_err(|error| error.to_string())?;

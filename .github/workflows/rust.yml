@@ -27,3 +27,7 @@ jobs:
         run: cargo run --quiet -p glow-cli -- validate 'vless://00000000-0000-0000-0000-000000000001@example.com:443?encryption=none&security=reality&sni=example.com&fp=firefox&pbk=jNXHt1yRo0vDuchQlIP6Z0ZvjT3KtzVI-T4E7RoLJS0&sid=0123456789abcdef&alpn=h2&type=grpc&serviceName=livestreamcontent' --mode tun
       - name: Validate generated System Proxy configuration
         run: cargo run --quiet -p glow-cli -- validate 'vless://00000000-0000-0000-0000-000000000001@example.com:443?security=tls&sni=example.com' --mode system-proxy
+      - name: Validate bypass-selected application routing
+        run: cargo run --quiet -p glow-cli -- validate 'vless://00000000-0000-0000-0000-000000000001@example.com:443?security=tls&sni=example.com' --mode tun --routing-mode bypass-selected --process-name firefox --process-name discord
+      - name: Validate only-selected application routing
+        run: cargo run --quiet -p glow-cli -- validate 'vless://00000000-0000-0000-0000-000000000001@example.com:443?security=tls&sni=example.com' --mode tun --routing-mode only-selected --process-name firefox
