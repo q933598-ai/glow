@@ -21,6 +21,7 @@ Item {
     property var profileNames: []
     property bool connected: false
     property bool statusKnown: false
+    property string serviceState: ""
     property bool busy: false
     property bool importDialogOpen: false
     property string newProfileName: "default"
@@ -117,9 +118,10 @@ Item {
     }
 
     function saveProfile() {
-        const profile = newProfileName.trim();
         const link = vlessLink.trim();
-        if (!/^[A-Za-z0-9_-]{1,48}$/.test(profile)) {
+        const profile = newProfileName.trim();
+
+        if (selectedMode === "system-proxy" && !/^[A-Za-z0-9_-]{1,48}$/.test(profile)) {
             lastMessage = I18n.t("Имя: латинские буквы, цифры, дефис или подчёркивание.", "Use letters, numbers, - or _ for the profile name.");
             return;
         }
@@ -128,11 +130,19 @@ Item {
             return;
         }
 
-        pendingImportName = profile;
+        pendingImportName = selectedMode === "tun" ? "default" : profile;
         pendingImportLink = link;
         busy = true;
         lastMessage = "";
-        importer.exec(["glow", "import", "--name", pendingImportName, "--stdin"]);
+
+        if (selectedMode === "tun") {
+            // The TUN unit runs as root and reads /etc/glow/profiles/default.vless.
+            // Close the keyboard-focused editor before asking Polkit for permission.
+            importDialogOpen = false;
+            tunImportDelay.start();
+        } else {
+            importer.exec(["glow", "import", "--name", pendingImportName, "--stdin"]);
+        }
     }
 
     PxButton {
@@ -207,9 +217,11 @@ Item {
                         ? I18n.t("Выполняется действие…", "Working…")
                         : root.connected
                             ? I18n.t("Служба активна", "Service running")
-                            : root.statusKnown
-                                ? I18n.t("Отключено", "Disconnected")
-                                : I18n.t("Проверка состояния…", "Checking status…")
+                            : root.serviceState === "failed"
+                                ? I18n.t("Ошибка запуска TUN", "TUN service failed")
+                                : root.statusKnown
+                                    ? I18n.t("Отключено", "Disconnected")
+                                    : I18n.t("Проверка состояния…", "Checking status…")
                     kind: "title"
                     anchors.verticalCenter: parent.verticalCenter
                 }
@@ -265,11 +277,16 @@ Item {
 
             PxText {
                 width: parent.width
-                visible: root.connected
-                text: I18n.t(
-                    "Отображается состояние systemd-службы; постоянная проверка доступности VPN-сервера пока не включена.",
-                    "This is the systemd service state; continuous VPN server reachability checks are not implemented yet."
-                )
+                visible: root.connected || (root.selectedMode === "tun" && root.serviceState === "failed")
+                text: root.connected
+                    ? I18n.t(
+                        "Служба systemd активна; постоянная проверка доступности VPN-сервера пока не включена.",
+                        "The systemd service is active; continuous VPN server reachability checks are not implemented yet."
+                    )
+                    : I18n.t(
+                        "Служба TUN завершилась с ошибкой. Логи: sudo journalctl -u glow.service -b -n 40 --no-pager",
+                        "The TUN service failed. Logs: sudo journalctl -u glow.service -b -n 40 --no-pager"
+                    )
                 kind: "tiny"
                 color: Skin.textDim
                 wrapMode: Text.WordWrap
@@ -314,14 +331,46 @@ Item {
     }
 
     Process {
+        id: tunImporter
+        stdinEnabled: true
+        stdout: StdioCollector { id: tunImportOutput }
+        stderr: StdioCollector { id: tunImportError }
+        onStarted: write(root.pendingImportLink + "\n")
+        onExited: exitCode => {
+            root.busy = false;
+            root.pendingImportLink = "";
+            root.pendingImportName = "";
+            root.vlessLink = "";
+            if (exitCode === 0) {
+                root.lastMessage = I18n.t(
+                    "Системный профиль TUN сохранён как default. Теперь нажми «Подключить».",
+                    "System TUN profile saved as default. Press Connect now."
+                );
+                root.refreshStatus();
+            } else {
+                root.lastMessage = tunImportError.text.trim() || tunImportOutput.text.trim() || I18n.t(
+                    "Не удалось сохранить системный профиль TUN.",
+                    "Could not save the system TUN profile."
+                );
+            }
+        }
+    }
+
+    Process {
         id: statusProcess
         stdout: StdioCollector { id: statusOutput }
         stderr: StdioCollector { id: statusError }
         onExited: exitCode => {
             const state = statusOutput.text.trim();
+            root.serviceState = state;
             root.connected = exitCode === 0 && state === "active";
             root.statusKnown = true;
-            if (exitCode !== 0 && statusError.text.trim().indexOf("could not be found") >= 0)
+            if (state === "failed" && root.selectedMode === "tun")
+                root.lastMessage = I18n.t(
+                    "TUN-служба завершилась с ошибкой. Выполни: sudo journalctl -u glow.service -b -n 40 --no-pager",
+                    "The TUN service failed. Run: sudo journalctl -u glow.service -b -n 40 --no-pager"
+                );
+            else if (exitCode !== 0 && statusError.text.trim().indexOf("could not be found") >= 0)
                 root.lastMessage = I18n.t("Не найден user-unit. Инструкция есть в настройках Glow.", "User service unit not found. See Glow settings for setup.");
         }
     }
@@ -361,6 +410,17 @@ Item {
                 root.lastMessage = importError.text.trim() || importOutput.text.trim() || I18n.t("Не удалось сохранить профиль.", "Could not save the profile.");
             }
         }
+    }
+
+    // Ask Polkit only after the text-entry overlay has disappeared.
+    Timer {
+        id: tunImportDelay
+        interval: 250
+        repeat: false
+        onTriggered: tunImporter.exec([
+            "pkexec", "/usr/bin/glow", "import",
+            "--system", "--name", "default", "--stdin", "--force"
+        ])
     }
 
     // Let the xdg_popup disappear before opening the keyboard-focused layer overlay.
@@ -416,9 +476,21 @@ Item {
                     text: I18n.t("Добавить VLESS-профиль", "Add a VLESS profile")
                     kind: "title"
                 }
+                PxText {
+                    width: parent.width
+                    visible: root.selectedMode === "tun"
+                    text: I18n.t(
+                        "Для TUN профиль будет сохранён как системный default в /etc/glow/profiles. Понадобится пароль администратора.",
+                        "For TUN, the link will be saved as the system profile 'default' under /etc/glow/profiles. Administrator authorization is required."
+                    )
+                    color: Skin.textDim
+                    kind: "tiny"
+                    wrapMode: Text.WordWrap
+                }
                 PxField {
                     id: profileNameField
                     width: parent.width
+                    visible: root.selectedMode === "system-proxy"
                     keepFocus: true
                     text: root.newProfileName
                     placeholder: I18n.t("Имя профиля", "Profile name")
@@ -452,7 +524,9 @@ Item {
                         width: parent.width - Skin.px(90)
                         accent: true
                         enabled: !root.busy
-                        text: I18n.t("Сохранить профиль", "Save profile")
+                        text: root.selectedMode === "tun"
+                            ? I18n.t("Сохранить для TUN", "Save for TUN")
+                            : I18n.t("Сохранить профиль", "Save profile")
                         icon: "save"
                         onClicked: root.saveProfile()
                     }
