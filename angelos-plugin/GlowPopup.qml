@@ -42,7 +42,7 @@ PopupWindow {
     anchor.adjustment: PopupAdjustment.Slide | PopupAdjustment.Flip
 
     implicitWidth: contentWidth + pad * 2
-    implicitHeight: contentHeight + headerHeight + pad * 2 + Skin.px(7)
+    implicitHeight: contentHeight + headerHeight + pad * 2 + 2 * Skin.px(5) + 1
     color: "transparent"
     visible: false
     grabFocus: true
@@ -92,12 +92,15 @@ PopupWindow {
                     spacing: Skin.px(6)
 
                     GlowShield {
+                        id: headerShield
                         anchors.verticalCenter: parent.verticalCenter
                         iconPixel: Skin.px(1)
                         tint: Skin.accent
                     }
 
                     PxText {
+                        id: headerTitle
+                        width: Math.max(0, parent.width - headerShield.width - headerClose.implicitWidth - Skin.px(18))
                         text: root.title
                         kind: "title"
                         color: Skin.text
@@ -105,12 +108,8 @@ PopupWindow {
                         elide: Text.ElideRight
                     }
 
-                    Item {
-                        width: Math.max(0, parent.width - root.pad * 4 - Skin.px(42))
-                        height: 1
-                    }
-
                     PxButton {
+                        id: headerClose
                         compact: true
                         flat: true
                         hpad: 0
