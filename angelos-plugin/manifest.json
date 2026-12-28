@@ -1,7 +1,7 @@
 {
   "id": "glow",
   "name": "Glow",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "author": "q933598-ai",
   "description": {
     "ru": "Управление Glow VPN из панели AngelOS",
