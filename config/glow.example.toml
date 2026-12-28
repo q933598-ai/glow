@@ -1,0 +1,13 @@
+# Example only. Never commit real subscription URLs, passwords or private keys.
+
+[general]
+mode = "tun"                 # "tun" or "system_proxy"
+autoconnect = false
+selected_profile = ""
+
+[network]
+# Initial default policy: if VPN connection fails, keep ordinary networking usable.
+failure_policy = "fail_open"
+
+[subscriptions]
+refresh_interval_hours = 12
