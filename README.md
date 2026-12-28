@@ -22,6 +22,16 @@ Glow is designed as a standalone Linux service with a native AngelOS panel plugi
 - [ ] Subscription URL refresh and multi-profile UI.
 - [ ] Test against real provider profiles on Arch/CachyOS.
 
+## AngelOS popup
+
+The shield icon opens a compact Quickshell popup anchored to the AngelOS panel. Its left rail switches between the grouped server list, connection settings and plugin information. The server page keeps the profile list beside the main connect/disconnect control.
+
+System Proxy profiles can be arranged into local groups. Groups are stored as plugin preferences; the underlying VLESS profile files are not changed. Profiles that existed before grouping was added are placed in the first group automatically. New imports are added to the currently selected group. Removing a group moves its profiles to another remaining group.
+
+TUN continues to use the separate system profile named `default`; it is shown as a single system entry because the current unprivileged profile-list command only lists user profiles.
+
+The popup is native QML and uses the existing Glow CLI/systemd controls. It does not create a separate desktop application window.
+
 ## Requirements
 
 - Linux.
