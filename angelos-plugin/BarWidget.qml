@@ -41,8 +41,8 @@ Item {
     readonly property string icon: "shield"
     readonly property string text: ""
 
-    implicitWidth: mac ? macRow.implicitWidth + Skin.px(5) : pixelButton.implicitWidth
-    implicitHeight: mac ? Skin.px(18) : pixelButton.implicitHeight
+    implicitWidth: mac ? macRow.implicitWidth + Skin.px(5) : Skin.px(34)
+    implicitHeight: mac ? Skin.px(18) : Skin.px(34)
 
     function serviceName() {
         return "glow-user@" + selectedProfile + ".service";
@@ -309,10 +309,17 @@ Item {
         flat: true
         hpad: root.hpad
         barInk: root.barInk
-        icon: "shield"
+        icon: ""
         checked: root.barOpen
         accent: root.connected
         onClicked: popup.toggle()
+    }
+
+    GlowShield {
+        visible: !root.mac
+        anchors.centerIn: pixelButton
+        iconPixel: Skin.px(2)
+        tint: root.connected ? Skin.ok : Skin.accent
     }
 
     Row {
@@ -343,7 +350,7 @@ Item {
         onClicked: popup.toggle()
     }
 
-    BarPopup {
+    GlowPopup {
         id: popup
         panelId: "glow"
         anchorItem: root
@@ -451,7 +458,6 @@ Item {
                             kind: "title"
                             text: I18n.t("СЕРВЕРЫ", "SERVERS")
                             color: Skin.ink(root.screenName)
-                            font.pixelSize: Skin.px(15)
                             font.bold: true
                             anchors.verticalCenter: parent.verticalCenter
                         }
@@ -495,19 +501,17 @@ Item {
                                 PxText {
                                     text: "default"
                                     color: Skin.ink(root.screenName)
-                                    font.pixelSize: Skin.px(13)
                                     font.bold: true
                                 }
                                 PxText {
+                        kind: "tiny"
                                     text: I18n.t("Системный профиль TUN", "System TUN profile")
                                     color: Skin.textDim
-                                    font.pixelSize: Skin.px(10)
                                 }
                             }
                             PxText {
                                 text: "●"
                                 color: root.connected ? Skin.ok : Skin.textFaint
-                                font.pixelSize: Skin.px(12)
                                 anchors.verticalCenter: parent.verticalCenter
                             }
                         }
@@ -557,8 +561,7 @@ Item {
                                             PxText {
                                                 anchors.fill: parent
                                                 text: groupDelegate.groupData.name
-                                                color: root.selectedGroupId === groupDelegate.groupData.id ? "#c9beff" : Skin.ink(root.screenName)
-                                                font.pixelSize: Skin.px(13)
+                                                color: root.selectedGroupId === groupDelegate.groupData.id ? Skin.accent : Skin.ink(root.screenName)
                                                 font.bold: true
                                                 verticalAlignment: Text.AlignVCenter
                                                 elide: Text.ElideRight
@@ -572,9 +575,9 @@ Item {
                                         }
 
                                         PxText {
+                        kind: "tiny"
                                             text: String(groupDelegate.groupData.profiles.length)
                                             color: Skin.textDim
-                                            font.pixelSize: Skin.px(10)
                                             verticalAlignment: Text.AlignVCenter
                                         }
 
@@ -621,7 +624,6 @@ Item {
                                                     PxText {
                                                         text: profileName
                                                         color: Skin.ink(root.screenName)
-                                                        font.pixelSize: Skin.px(12)
                                                         verticalAlignment: Text.AlignVCenter
                                                         elide: Text.ElideRight
                                                         width: parent.width - Skin.px(44)
@@ -638,10 +640,10 @@ Item {
                                         }
 
                                         PxText {
+                        kind: "tiny"
                                             visible: groupDelegate.groupData.profiles.length === 0
                                             text: I18n.t("В этой группе пока пусто", "No servers in this group yet")
                                             color: Skin.textFaint
-                                            font.pixelSize: Skin.px(10)
                                             leftPadding: Skin.px(34)
                                         }
                                     }
@@ -661,11 +663,11 @@ Item {
                     }
 
                     PxText {
+                        kind: "tiny"
                         visible: root.selectedMode === "system-proxy" && root.profileNames.length === 0
                         width: parent.width
                         text: I18n.t("Добавь VLESS-ссылку кнопкой «+» выше.", "Import a VLESS link with the + button above.")
                         color: Skin.textDim
-                        font.pixelSize: Skin.px(10)
                         wrapMode: Text.WordWrap
                     }
                 }
@@ -692,7 +694,6 @@ Item {
                             kind: "tiny"
                             text: I18n.t("ПОДКЛЮЧЕНИЕ", "CONNECTION")
                             color: Skin.textDim
-                            font.pixelSize: Skin.px(11)
                             font.bold: true
                             anchors.verticalCenter: parent.verticalCenter
                         }
@@ -729,7 +730,6 @@ Item {
                                                     ? I18n.t("Отключено", "Disconnected")
                                                     : I18n.t("Проверка…", "Checking…")
                                     color: root.connected ? Skin.ok : root.busy ? Skin.warn : Skin.ink(root.screenName)
-                                    font.pixelSize: Skin.px(10)
                                     font.bold: true
                                 }
                             }
@@ -773,18 +773,17 @@ Item {
                                 ? I18n.t("Служба активна", "Service active")
                                 : I18n.t("Отключено", "Disconnected")
                         color: Skin.ink(root.screenName)
-                        font.pixelSize: Skin.px(21)
                         font.bold: true
                         horizontalAlignment: Text.AlignHCenter
                     }
 
                     PxText {
+                        kind: "tiny"
                         width: parent.width
                         text: root.selectedMode === "tun"
                             ? I18n.t("Системный профиль · default", "System profile · default")
                             : root.selectedProfile + " · System Proxy"
                         color: Skin.textDim
-                        font.pixelSize: Skin.px(11)
                         horizontalAlignment: Text.AlignHCenter
                         elide: Text.ElideMiddle
                     }
@@ -799,10 +798,10 @@ Item {
                         width: parent.width
                         height: Skin.px(28)
                         PxText {
+                        kind: "tiny"
                             id: modeCaption
                             text: I18n.t("Режим", "Mode")
                             color: Skin.textDim
-                            font.pixelSize: Skin.px(11)
                             anchors.verticalCenter: parent.verticalCenter
                         }
                         Item {
@@ -810,16 +809,17 @@ Item {
                             height: 1
                         }
                         PxText {
+                        kind: "tiny"
                             id: modeValue
                             text: root.selectedMode === "tun" ? "TUN" : "System Proxy"
                             color: Skin.ink(root.screenName)
-                            font.pixelSize: Skin.px(11)
                             font.bold: true
                             anchors.verticalCenter: parent.verticalCenter
                         }
                     }
 
                     PxText {
+                        kind: "tiny"
                         visible: root.connected
                         width: parent.width
                         text: I18n.t(
@@ -827,7 +827,6 @@ Item {
                             "The systemd service is active; continuous VPN reachability checks are not implemented yet."
                         )
                         color: Skin.textDim
-                        font.pixelSize: Skin.px(9)
                         wrapMode: Text.WordWrap
                     }
 
@@ -857,14 +856,12 @@ Item {
                         kind: "title"
                         text: I18n.t("Настройки", "Settings")
                         color: Skin.ink(root.screenName)
-                        font.pixelSize: Skin.px(20)
                         font.bold: true
                     }
 
                     PxText {
                         text: I18n.t("Режим подключения", "Connection mode")
                         color: Skin.ink(root.screenName)
-                        font.pixelSize: Skin.px(13)
                         font.bold: true
                     }
 
@@ -900,7 +897,6 @@ Item {
                                     "System Proxy starts a local HTTP/SOCKS proxy and updates the desktop proxy settings. Some applications may ignore the system proxy."
                                 )
                             color: Skin.textDim
-                            font.pixelSize: Skin.px(12)
                             wrapMode: Text.WordWrap
                         }
                     }
@@ -908,7 +904,6 @@ Item {
                     PxText {
                         text: I18n.t("Профиль", "Profile")
                         color: Skin.ink(root.screenName)
-                        font.pixelSize: Skin.px(13)
                         font.bold: true
                     }
 
@@ -956,14 +951,12 @@ Item {
                         kind: "big"
                         text: "Glow"
                         color: Skin.ink(root.screenName)
-                        font.pixelSize: Skin.px(24)
                         font.bold: true
                     }
                     PxText {
                         kind: "body"
                         text: I18n.t("VPN для AngelOS", "VPN for AngelOS")
                         color: Skin.textDim
-                        font.pixelSize: Skin.px(13)
                     }
                     Rectangle { width: parent.width; height: 1; color: Skin.separator }
                     PxText {
@@ -972,14 +965,12 @@ Item {
                             "A native Quickshell plugin. Rust manages profiles and sing-box; this popup provides the interface."
                         )
                         color: Skin.textDim
-                        font.pixelSize: Skin.px(12)
                         wrapMode: Text.WordWrap
                     }
                     PxText {
                         kind: "tiny"
                         text: "AngelOS · Quickshell · sing-box"
                         color: Skin.textFaint
-                        font.pixelSize: Skin.px(10)
                     }
                 }
             }
