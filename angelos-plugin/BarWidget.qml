@@ -222,6 +222,16 @@ Item {
     function chooseProfile(value) {
         selectedProfile = value;
         savePreference(selectedMode === "tun" ? "tun_profile" : "profile", value);
+
+        // TUN has one system service. Keep its boot profile in sync with the
+        // selected profile whenever autostart is already enabled.
+        if (selectedMode === "tun" && autostartEnabled) {
+            pendingAutostart = true;
+            busy = true;
+            popup.visible = false;
+            autostartDelay.start();
+        }
+
         refreshStatus();
         refreshAutostart();
     }
@@ -800,6 +810,10 @@ Item {
                                                 text: root.editingGroupName
                                                 placeholder: I18n.t("Название группы", "Group name")
                                                 onEdited: root.editingGroupName = text
+                                                onVisibleChanged: {
+                                                    if (visible)
+                                                        Qt.callLater(() => groupNameField.focusField());
+                                                }
                                                 Keys.onReturnPressed: root.commitGroupRename()
                                                 Keys.onEscapePressed: root.cancelGroupRename()
                                             }
@@ -1108,7 +1122,7 @@ Item {
 
                         MouseArea {
                             anchors.fill: parent
-                            enabled: !root.busy && (root.selectedMode === "tun" || root.profileNames.indexOf(root.selectedProfile) >= 0)
+                            enabled: !root.busy && root.profileNames.indexOf(root.selectedProfile) >= 0
                             cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
                             onClicked: root.toggleConnection()
                         }
