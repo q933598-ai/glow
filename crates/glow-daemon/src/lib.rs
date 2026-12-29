@@ -13,7 +13,7 @@ use std::{
     process::{Child, Command, ExitStatus, Stdio},
     sync::atomic::{AtomicBool, Ordering},
     thread,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use glow_core::{ConnectionMode, VlessParseError, VlessProfile};
@@ -205,6 +205,45 @@ pub fn list_profiles(system: bool) -> Result<Vec<String>, GlowError> {
     Ok(profiles)
 }
 
+/// Select the system TUN profile used by glow.service on its next start.
+/// The selected name is stored separately from profile contents and is never
+/// accepted from an arbitrary path or shell fragment.
+pub fn set_system_profile(name: &str) -> Result<PathBuf, GlowError> {
+    validate_profile_name(name)?;
+    let _ = read_profile(name, true)?;
+    let directory = PathBuf::from("/etc/glow");
+    fs::create_dir_all(&directory)?;
+
+    let destination = directory.join("active-profile");
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let temporary = directory.join(format!(".active-profile-{}-{nonce}.tmp", std::process::id()));
+
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+
+    let write_result = (|| -> Result<(), GlowError> {
+        let mut file = options.open(&temporary)?;
+        writeln!(file, "GLOW_PROFILE={name}")?;
+        file.sync_all()?;
+        fs::rename(&temporary, &destination)?;
+        Ok(())
+    })();
+
+    if write_result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    write_result?;
+    Ok(destination)
+}
+
 fn check_config(engine: &Path, config_file: &TemporaryConfig) -> Result<(), GlowError> {
     let output = Command::new(engine)
         .arg("check")
@@ -366,6 +405,49 @@ fn preflight(
     let _ = child.kill();
     let _ = child.wait();
     probe_result
+}
+
+/// Measure the VLESS route by opening a real TCP connection through a temporary
+/// loopback SOCKS listener. This is a connection-latency probe, not ICMP ping.
+pub fn ping_profile(
+    name: &str,
+    engine: &Path,
+    system_profile: bool,
+) -> Result<Duration, GlowError> {
+    let link = read_profile(name, system_profile)?;
+    let profile = VlessProfile::parse(&link)?;
+
+    let reservation = TcpListener::bind("127.0.0.1:0")?;
+    let port = reservation.local_addr()?.port();
+    drop(reservation);
+
+    let mut config = profile.sing_box_config(ConnectionMode::SystemProxy);
+    config["inbounds"][0]["listen_port"] = json!(port);
+    config["inbounds"][0]["set_system_proxy"] = json!(false);
+
+    let config_file = TemporaryConfig::create(&config, false)?;
+    check_config(engine, &config_file)?;
+
+    let mut child = Command::new(engine)
+        .arg("run")
+        .arg("-c")
+        .arg(&config_file.path)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|error| GlowError::EngineStart(format!("{}: {error}", engine.display())))?;
+
+    let result = (|| -> Result<Duration, GlowError> {
+        wait_for_proxy(&mut child, port)?;
+        let started = Instant::now();
+        socks5_connect(port, "www.cloudflare.com", 443)
+            .map_err(|error| GlowError::PreflightFailed(error))?;
+        Ok(started.elapsed())
+    })();
+
+    let _ = child.kill();
+    let _ = child.wait();
+    result
 }
 
 /// Validate a link by asking sing-box to parse the generated config.
