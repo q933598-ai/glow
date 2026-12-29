@@ -32,7 +32,7 @@ The shield icon opens a compact Quickshell popup anchored to the AngelOS panel. 
 
 Profiles in both TUN and System Proxy can be arranged into independent local groups. Group names can be edited by double-clicking them; a profile can be moved to another group with the arrow beside it. Group membership and the selected group are stored separately for each connection mode.
 
-Every VPN profile has its own name and file. Importing another link never silently replaces an existing profile: duplicate names are rejected unless the CLI is explicitly called with `--force`. New profiles can be imported while a connection is active; the active VPN stays selected, and the new profile is added to the chosen group for later use. TUN profiles live in `/etc/glow/profiles/`; System Proxy profiles live in `~/.config/glow/profiles/`.
+Every VPN profile has its own name and file. Importing another link never silently replaces an existing profile: duplicate names are rejected unless the CLI is explicitly called with `--force`. New profiles can be imported while a connection is active; the active VPN stays selected until you choose another server, which switches the service to that profile. Profiles can be removed from the server list; an active or autostart profile must first be switched away from, disconnected or have autostart disabled. TUN profiles live in `/etc/glow/profiles/`; System Proxy profiles live in `~/.config/glow/profiles/`.
 
 The popup is native QML and uses the existing Glow CLI/systemd controls. It does not create a separate desktop application window. Its shield and server rack are custom AngelOS pixel bitmaps; text uses the shell's `PxText` font roles and native pixel-grid sizes. Surfaces use AngelOS `Theme.panel` / `Theme.panelAlt` tokens and a Wayland blur region, so their opacity follows the desktop's transparency and blur settings.
 
@@ -206,6 +206,7 @@ glow doctor
 glow validate [vless-link] [--mode tun|system-proxy]
 glow import [vless-link] [--name NAME] [--system] [--stdin] [--force]
 glow profiles [--system]
+glow remove-profile --name NAME [--system]
 glow ping [--profile NAME | --all] [--system]
 glow select-system-profile --profile NAME
 glow autostart --profile NAME --enable|--disable
@@ -248,7 +249,7 @@ Glow owns share-link parsing, profile storage, configuration generation, preflig
 
 - Share links contain credentials. Profile files are always mode `0600`. User profile directories are mode `0700`; the system profile directory is mode `0755` so the UI can list names while profile contents remain root-readable only.
 - Generated sing-box configs also contain credentials and are created with mode `0600`; temporary configs are removed when Glow exits.
-- The AngelOS password-style field masks the link on screen and sends it to the CLI over stdin; the secret still exists briefly in Quickshell process memory while importing.
+- The AngelOS import form shows the VLESS link as plain text and sends it to the CLI over stdin; the secret still exists briefly in Quickshell process memory while importing. Profile files remain mode `0600`.
 - Never paste real subscription links into issues, screenshots, logs or commits.
 - There is no Kill Switch in this MVP. The preflight avoids enabling routes when the initial server check fails, but it does not prevent leaks if the connection drops after it has started.
 - The systemd unit grants network administration capabilities for TUN routing and nftables. Review it before enabling on a production system.
