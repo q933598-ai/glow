@@ -8,7 +8,7 @@ use std::{
     env,
     fs::{self, OpenOptions},
     io::{self, Read, Write},
-    net::{SocketAddr, TcpListener, TcpStream},
+    net::{IpAddr, SocketAddr, TcpListener, TcpStream},
     path::{Path, PathBuf},
     process::{Child, Command, ExitStatus, Stdio},
     sync::atomic::{AtomicBool, Ordering},
@@ -210,6 +210,14 @@ pub fn list_profiles(system: bool) -> Result<Vec<String>, GlowError> {
     Ok(profiles)
 }
 
+/// Delete one saved profile without following paths outside the profile directory.
+pub fn remove_profile(name: &str, system: bool) -> Result<(), GlowError> {
+    validate_profile_name(name)?;
+    let path = profile_directory(system)?.join(format!("{name}.vless"));
+    fs::remove_file(path)?;
+    Ok(())
+}
+
 /// Select the system TUN profile used by glow.service on its next start.
 /// The selected name is stored separately from profile contents and is never
 /// accepted from an arbitrary path or shell fragment.
@@ -317,12 +325,28 @@ fn socks5_connect(local_port: u16, target_host: &str, target_port: u16) -> Resul
         return Err("local proxy did not accept unauthenticated SOCKS5".to_owned());
     }
 
-    let host = target_host.as_bytes();
-    if host.is_empty() || host.len() > u8::MAX as usize {
-        return Err("invalid preflight target host".to_owned());
+    // Use the correct SOCKS5 address type. Sending an IP literal as a domain
+    // unnecessarily invokes DNS and can make a healthy route look unavailable.
+    let mut request = vec![0x05, 0x01, 0x00];
+    match target_host.parse::<IpAddr>() {
+        Ok(IpAddr::V4(address)) => {
+            request.push(0x01);
+            request.extend_from_slice(&address.octets());
+        }
+        Ok(IpAddr::V6(address)) => {
+            request.push(0x04);
+            request.extend_from_slice(&address.octets());
+        }
+        Err(_) => {
+            let host = target_host.as_bytes();
+            if host.is_empty() || host.len() > u8::MAX as usize {
+                return Err("invalid preflight target host".to_owned());
+            }
+            request.push(0x03);
+            request.push(host.len() as u8);
+            request.extend_from_slice(host);
+        }
     }
-    let mut request = vec![0x05, 0x01, 0x00, 0x03, host.len() as u8];
-    request.extend_from_slice(host);
     request.extend_from_slice(&target_port.to_be_bytes());
     stream
         .write_all(&request)
@@ -445,9 +469,9 @@ pub fn ping_profile(
     let result = (|| -> Result<Duration, GlowError> {
         wait_for_proxy(&mut child, port)?;
 
-        // Try several independent HTTPS destinations so one blocked site does
-        // not make an otherwise working VLESS profile appear offline.
-        let targets = ["www.cloudflare.com", "www.google.com", "example.com"];
+        // Prefer stable public HTTPS endpoints by IP so a profile is not
+        // marked offline merely because remote DNS is blocked or misconfigured.
+        let targets = ["1.1.1.1", "8.8.8.8", "www.cloudflare.com", "example.com"];
         let mut errors = Vec::new();
         for target in targets {
             let started = Instant::now();
