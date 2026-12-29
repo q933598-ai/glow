@@ -38,7 +38,7 @@ The popup is native QML and uses the existing Glow CLI/systemd controls. It does
 
 When a connection changes from disconnected to active, the power control shows a short four-second accent-colored aura. An original four-second phonk-style beat can play at the same time. Aura and sound have separate persistent toggles in Settings; audio playback uses `pw-play` or `paplay` when available.
 
-The connection page shows an `HH:MM:SS` uptime based on the active systemd unit timestamp; it is restored when AngelOS reloads. Latency checks can test the selected VPN or all saved profiles. Each result runs a temporary sing-box proxy and measures a TCP connection through the VLESS route (not ICMP ping). TUN checks request Polkit because the system VLESS profile files remain root-readable only.
+The connection page shows an `HH:MM:SS` uptime based on the active systemd unit timestamp; it is restored when AngelOS reloads. Latency checks can test the selected VPN or all saved profiles. Each result runs a temporary sing-box proxy and measures a TCP connection through the VLESS route (not ICMP ping). TUN checks read root-only system profiles through a narrowly-scoped Polkit action.
 
 The Settings page can restart the active systemd connection service and reload the AngelOS shell. The latter reloads the whole shell, not only Glow. TUN restart is limited by the installed Polkit rule to `glow.service`.
 
@@ -82,13 +82,13 @@ bash scripts/install-angelos-plugin.sh
 
 The installer copies the plugin to `~/.config/angelos/plugins/glow`, validates its manifest and reloads AngelOS so the updated QML files are picked up. Then open AngelOS → Settings → Plugins and enable Glow.
 
-To allow the AngelOS panel to start, stop and restart only `glow.service` without repeatedly prompting, install the narrowly-scoped Polkit rule once:
+To let the AngelOS panel manage TUN profiles without a password prompt on every click, install Glow's narrowly-scoped Polkit policy once:
 
 ```bash
 bash scripts/install-polkit-rule.sh
 ```
 
-It grants active local members of `wheel` permission to start, stop and restart only `glow.service`. It does not grant general root access or permission to edit system units. Importing TUN profiles, running privileged TUN latency checks, and changing boot autostart still require administrator authorization.
+It grants active local members of `wheel` passwordless access only to these fixed Glow CLI actions: `import`, `remove-profile`, `ping`, `select-system-profile` and `autostart`, plus start/stop/restart of `glow.service`. Each CLI action is a separate PolicyKit action bound to `/usr/bin/glow` and its exact subcommand; the Rust CLI still validates profile names and paths, and elevated latency checks are restricted to the trusted system `sing-box` executable. It does not grant a root shell, arbitrary `pkexec` execution, permission to edit system units, or access to unrelated services. Other administrative actions continue to require authentication.
 
 System Proxy runs inside the logged-in desktop session and should **not** be started with sudo.
 
