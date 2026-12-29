@@ -444,10 +444,23 @@ pub fn ping_profile(
 
     let result = (|| -> Result<Duration, GlowError> {
         wait_for_proxy(&mut child, port)?;
-        let started = Instant::now();
-        socks5_connect(port, "www.cloudflare.com", 443)
-            .map_err(|error| GlowError::PreflightFailed(error))?;
-        Ok(started.elapsed())
+
+        // Try several independent HTTPS destinations so one blocked site does
+        // not make an otherwise working VLESS profile appear offline.
+        let targets = ["www.cloudflare.com", "www.google.com", "example.com"];
+        let mut errors = Vec::new();
+        for target in targets {
+            let started = Instant::now();
+            match socks5_connect(port, target, 443) {
+                Ok(()) => return Ok(started.elapsed()),
+                Err(error) => errors.push(format!("{target}: {error}")),
+            }
+        }
+
+        Err(GlowError::PreflightFailed(format!(
+            "the VLESS route could not establish a TCP connection to any latency target ({})",
+            errors.join("; ")
+        )))
     })();
 
     let _ = child.kill();
