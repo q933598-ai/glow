@@ -8,7 +8,7 @@ use std::{
     env,
     fs::{self, OpenOptions},
     io::{self, Read, Write},
-    net::{SocketAddr, TcpListener, TcpStream},
+    net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs},
     path::{Path, PathBuf},
     process::{Child, Command, ExitStatus, Stdio},
     sync::atomic::{AtomicBool, Ordering},
@@ -40,6 +40,8 @@ pub enum GlowError {
     InvalidProfileName,
     #[error("profile already exists (use --force to replace it)")]
     ProfileExists,
+    #[error("TCP ping failed: {0}")]
+    PingFailed(String),
     #[error("system proxy mode must be started inside the logged-in desktop session, not by the system boot service")]
     SystemProxyFromSystemService,
 }
@@ -138,7 +140,12 @@ pub fn save_profile(
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&directory, fs::Permissions::from_mode(0o700))?;
+        // Allow the desktop user to list profile names without exposing the
+        // root-only VLESS files (which remain mode 0600).
+        fs::set_permissions(
+            &directory,
+            fs::Permissions::from_mode(if system { 0o755 } else { 0o700 }),
+        )?;
     }
 
     let destination = directory.join(format!("{name}.vless"));
@@ -203,6 +210,35 @@ pub fn list_profiles(system: bool) -> Result<Vec<String>, GlowError> {
     }
     profiles.sort();
     Ok(profiles)
+}
+
+/// Measure direct TCP connection latency to the remote VLESS endpoint.
+/// This is a TCP ping, not a latency measurement through an active proxy.
+pub fn ping_profile(name: &str, system: bool, timeout: Duration) -> Result<u128, GlowError> {
+    let link = read_profile(name, system)?;
+    let profile = VlessProfile::parse(&link)?;
+    let started = Instant::now();
+
+    let addresses = (profile.server(), profile.server_port())
+        .to_socket_addrs()
+        .map_err(|error| GlowError::PingFailed(format!("could not resolve server: {error}")))?;
+
+    let mut last_error = None;
+    for address in addresses {
+        match TcpStream::connect_timeout(&address, timeout) {
+            Ok(stream) => {
+                drop(stream);
+                return Ok(started.elapsed().as_millis());
+            }
+            Err(error) => last_error = Some(error),
+        }
+    }
+
+    Err(GlowError::PingFailed(
+        last_error
+            .map(|error| error.to_string())
+            .unwrap_or_else(|| "server did not resolve to any address".to_owned()),
+    ))
 }
 
 /// Select the system TUN profile used by glow.service on its next start.
