@@ -1015,7 +1015,7 @@ Item {
                                                         width: Skin.px(24)
                                                         compact: true
                                                         flat: true
-                                                        icon: "trash"
+                                                        icon: "trash-2"
                                                         tooltip: I18n.t("Удалить сервер", "Remove server")
                                                         enabled: !root.busy && !root.pingBusy
                                                             && !(profileName === root.selectedProfile && (root.connected || root.autostartEnabled))
@@ -1731,8 +1731,8 @@ Item {
                     root.chooseProfile(importedName);
                 else
                     root.lastMessage = I18n.t(
-                        "VPN добавлен в группу. Переключить его можно после отключения текущего.",
-                        "VPN added to the group. You can switch to it after disconnecting the active VPN."
+                        "VPN добавлен в группу. Для переключения просто выбери его в списке серверов.",
+                        "VPN added to the group. Select it in the server list whenever you want to switch."
                     );
                 root.refreshProfiles();
             } else {
@@ -1950,8 +1950,8 @@ Item {
                     root.chooseProfile(importedName);
                 else
                     root.lastMessage = I18n.t(
-                        "VPN добавлен в группу. Переключить его можно после отключения текущего.",
-                        "VPN added to the group. You can switch to it after disconnecting the active VPN."
+                        "VPN добавлен в группу. Для переключения просто выбери его в списке серверов.",
+                        "VPN added to the group. Select it in the server list whenever you want to switch."
                     );
                 root.refreshProfiles();
             } else {
