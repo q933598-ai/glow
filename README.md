@@ -120,7 +120,7 @@ sudo glow import --system --name test
 sudo glow connect --system --profile test --mode tun
 ```
 
-Press `Ctrl+C` to stop the foreground connection. For the AngelOS popup's TUN option, use the system profile name `default` and install the system unit; the popup starts/stops it through Polkit.
+Press `Ctrl+C` to stop a foreground connection. In the AngelOS popup, you can import multiple named TUN profiles, organize them into groups, and choose which one to start. The active profile is selected before `glow.service` starts; the Polkit rule controls start/stop/restart of that service.
 
 ## Boot autostart
 
