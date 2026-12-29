@@ -16,8 +16,8 @@ Column {
         PxText {
             width: parent.width
             text: I18n.t(
-                "Открой щит Glow на панели: слева переключаются серверы, настройки и информация. В списке серверов можно создавать группы и добавлять в них VLESS-профили.",
-                "Open the Glow shield in the panel. The sidebar switches between servers, settings and info. In the server list, create groups and import VLESS profiles into the selected group."
+                "Открой щит Glow на панели: слева переключаются серверы, настройки и информация. При добавлении VLESS-профиля можно выбрать существующую группу или создать новую.",
+                "Open the Glow shield in the panel. The sidebar switches between servers, settings and info. When importing a VLESS profile, choose an existing group or create a new one."
             )
             color: Skin.textDim
             wrapMode: Text.WordWrap
