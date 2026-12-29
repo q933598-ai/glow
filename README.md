@@ -100,7 +100,7 @@ Install both systemd units once from the repository root:
 bash scripts/install-systemd-units.sh
 ```
 
-This installs the system TUN service and the per-profile System Proxy user unit, then reloads both systemd managers.
+This installs the system TUN service and the per-profile System Proxy user unit, then reloads both systemd managers. For older installations it also makes `/etc/glow/profiles` searchable so the panel can list profile names without making the VLESS files readable.
 
 After that, the shield popup can import a profile, select it, and start/stop its System Proxy session. In the import dialog, select **System Proxy** first to save a user profile under `~/.config/glow/profiles/` (or `$XDG_CONFIG_HOME/glow/profiles/`) with mode `0600`.
 
@@ -242,7 +242,7 @@ Glow owns share-link parsing, profile storage, configuration generation, preflig
 
 ## Security notes
 
-- Share links contain credentials. Glow stores profile files with mode `0600` inside a mode `0700` directory.
+- Share links contain credentials. Profile files are always mode `0600`. User profile directories are mode `0700`; the system profile directory is mode `0755` so the UI can list names while profile contents remain root-readable only.
 - Generated sing-box configs also contain credentials and are created with mode `0600`; temporary configs are removed when Glow exits.
 - The AngelOS password-style field masks the link on screen and sends it to the CLI over stdin; the secret still exists briefly in Quickshell process memory while importing.
 - Never paste real subscription links into issues, screenshots, logs or commits.
