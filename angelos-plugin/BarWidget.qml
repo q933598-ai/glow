@@ -50,6 +50,11 @@ Item {
     property string lastMessage: ""
     property var queuedPrivilegedCommand: []
     property var pendingPingCommand: []
+    property bool pendingPingReopen: false
+    property string previousSelectedProfile: ""
+    property bool switchingProfile: false
+    property string pendingDeleteProfile: ""
+    property bool pendingDeleteReopen: false
     property string activePage: "servers"
     property var profileGroups: []
     property var collapsedGroups: []
@@ -189,6 +194,7 @@ Item {
         pingBusy = true;
         pingResults = ({});
         pingResultsText = "";
+        lastMessage = "";
         const command = ["glow", "ping"];
         if (allProfiles)
             command.push("--all");
@@ -197,6 +203,7 @@ Item {
         if (selectedMode === "tun") {
             command.push("--system");
             pendingPingCommand = ["/usr/bin/pkexec", "/usr/bin/glow"].concat(command.slice(1));
+            pendingPingReopen = true;
             popup.visible = false;
             pingDelay.start();
         } else {
@@ -222,11 +229,37 @@ Item {
     }
 
     function chooseProfile(value) {
+        if (!value || value === selectedProfile || busy || pingBusy)
+            return;
+
+        const previous = selectedProfile;
+        if (connected) {
+            previousSelectedProfile = previous;
+            selectedProfile = value;
+            savePreference(selectedMode === "tun" ? "tun_profile" : "profile", value);
+            busy = true;
+            lastMessage = "";
+
+            if (selectedMode === "tun") {
+                switchingProfile = true;
+                popup.visible = false;
+                systemProfileDelay.start();
+            } else {
+                profileSwitchProcess.exec([
+                    "sh", "-c",
+                    'systemctl --user stop "$1" && { systemctl --user start "$2" || { systemctl --user start "$1" >/dev/null 2>&1 || true; exit 1; }; }',
+                    "glow",
+                    "glow-user@" + previous + ".service",
+                    "glow-user@" + value + ".service"
+                ]);
+            }
+            return;
+        }
+
         selectedProfile = value;
         savePreference(selectedMode === "tun" ? "tun_profile" : "profile", value);
 
-        // TUN has one system service. Keep its boot profile in sync with the
-        // selected profile whenever autostart is already enabled.
+        // Keep the system boot profile in sync when TUN autostart is enabled.
         if (selectedMode === "tun" && autostartEnabled) {
             pendingAutostart = true;
             busy = true;
@@ -373,6 +406,62 @@ Item {
             target.profiles.push(profileName);
         profileGroups = next;
         persistGroups();
+    }
+
+    function removeProfile(profileName) {
+        if (busy || pingBusy)
+            return;
+        if (profileName === selectedProfile && (connected || autostartEnabled)) {
+            lastMessage = I18n.t(
+                "Сначала отключи VPN и выключи его автозапуск, затем можно удалить этот профиль.",
+                "Disconnect this VPN and disable its autostart before removing this profile."
+            );
+            return;
+        }
+
+        pendingDeleteProfile = profileName;
+        pendingDeleteReopen = selectedMode === "tun";
+        busy = true;
+        lastMessage = "";
+        if (selectedMode === "tun") {
+            popup.visible = false;
+            deleteProfileDelay.start();
+        } else {
+            deleteProfileProcess.exec(["glow", "remove-profile", "--name", profileName]);
+        }
+    }
+
+    function finishProfileRemoval(exitCode, output, error) {
+        const removedName = pendingDeleteProfile;
+        pendingDeleteProfile = "";
+        busy = false;
+
+        if (exitCode !== 0) {
+            lastMessage = error.trim() || output.trim() || I18n.t(
+                "Не удалось удалить VPN-профиль.",
+                "Could not remove the VPN profile."
+            );
+        } else {
+            profileGroups = profileGroups.map(group => ({
+                id: group.id,
+                name: group.name,
+                profiles: group.profiles.filter(name => name !== removedName)
+            }));
+            persistGroups();
+
+            if (selectedProfile === removedName) {
+                const remaining = profileNames.filter(name => name !== removedName);
+                selectedProfile = remaining.length > 0 ? remaining[0] : "";
+                savePreference(selectedMode === "tun" ? "tun_profile" : "profile", selectedProfile);
+            }
+            lastMessage = I18n.t("VPN-профиль удалён.", "VPN profile removed.");
+            refreshProfiles();
+        }
+
+        if (pendingDeleteReopen) {
+            pendingDeleteReopen = false;
+            Qt.callLater(() => popup.visible = true);
+        }
     }
 
     function assignImportedProfileToGroup(profileName) {
@@ -904,7 +993,7 @@ Item {
                                                         color: Skin.ink(root.screenName)
                                                         verticalAlignment: Text.AlignVCenter
                                                         elide: Text.ElideRight
-                                                        width: parent.width - Skin.px(92)
+                                                        width: parent.width - Skin.px(120)
                                                     }
                                                     PxText {
                                                         kind: "tiny"
@@ -922,11 +1011,21 @@ Item {
                                                         visible: root.selectedGroupId !== groupDelegate.groupData.id
                                                         onClicked: root.assignProfileToGroup(profileName, root.selectedGroupId)
                                                     }
+                                                    PxButton {
+                                                        width: Skin.px(24)
+                                                        compact: true
+                                                        flat: true
+                                                        icon: "trash"
+                                                        tooltip: I18n.t("Удалить сервер", "Remove server")
+                                                        enabled: !root.busy && !root.pingBusy
+                                                            && !(profileName === root.selectedProfile && (root.connected || root.autostartEnabled))
+                                                        onClicked: root.removeProfile(profileName)
+                                                    }
                                                 }
 
                                                 MouseArea {
                                                     anchors.fill: profileLabel
-                                                    enabled: !root.busy && !root.connected
+                                                    enabled: !root.busy && !root.pingBusy
                                                     cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
                                                     onClicked: {
                                                         root.chooseGroup(groupDelegate.groupData.id);
@@ -1720,8 +1819,17 @@ Item {
         stderr: StdioCollector { id: systemProfileError }
         onExited: exitCode => {
             if (exitCode === 0) {
-                actionProcess.exec(["systemctl", "start", "glow.service"]);
+                actionProcess.exec([
+                    "systemctl",
+                    root.switchingProfile ? "restart" : "start",
+                    "glow.service"
+                ]);
             } else {
+                if (root.switchingProfile) {
+                    root.switchingProfile = false;
+                    root.selectedProfile = root.previousSelectedProfile;
+                    savePreference("tun_profile", root.selectedProfile);
+                }
                 root.busy = false;
                 root.lastMessage = systemProfileError.text.trim() || systemProfileOutput.text.trim() || I18n.t("Не удалось выбрать TUN-профиль.", "Could not select the TUN profile.");
                 root.refreshStatus();
@@ -1741,15 +1849,29 @@ Item {
             root.pingResultsText = lines.map(line => {
                 const columns = line.split("\t");
                 if (columns.length >= 3 && columns[1] === "ERROR") {
+                    const detail = columns.slice(2).join(" ").trim();
                     nextResults[columns[0]] = "ERR";
-                    return columns[0] + " — " + I18n.t("нет ответа", "unreachable");
+                    return columns[0] + " — " + (detail || I18n.t("нет ответа", "unreachable"));
                 }
-                nextResults[columns[0]] = columns[1] || "";
-                return columns[0] + " — " + columns.slice(1).join(" ");
+                const value = columns.slice(1).join(" ").trim();
+                nextResults[columns[0]] = value || "ERR";
+                return columns[0] + " — " + (value || I18n.t("нет результата", "no result"));
             }).join("\n");
             root.pingResults = nextResults;
-            if (exitCode !== 0 && root.pingResultsText === "")
-                root.lastMessage = pingError.text.trim() || I18n.t("Проверка задержки завершилась с ошибкой.", "Latency check failed.");
+
+            if (root.pingResultsText === "") {
+                const detail = pingError.text.trim();
+                root.pingResultsText = detail || I18n.t(
+                    "Команда проверки пинга не вернула результат.",
+                    "The latency command returned no result."
+                );
+                root.lastMessage = root.pingResultsText;
+            }
+
+            if (root.pendingPingReopen) {
+                root.pendingPingReopen = false;
+                Qt.callLater(() => popup.visible = true);
+            }
         }
     }
 
@@ -1758,13 +1880,54 @@ Item {
         stdout: StdioCollector { id: actionOutput }
         stderr: StdioCollector { id: actionError }
         onExited: exitCode => {
+            if (root.switchingProfile) {
+                root.switchingProfile = false;
+                if (exitCode !== 0) {
+                    root.selectedProfile = root.previousSelectedProfile;
+                    savePreference("tun_profile", root.selectedProfile);
+                } else {
+                    root.connectedSeconds = 0;
+                }
+            }
             root.busy = false;
             if (exitCode !== 0)
                 root.lastMessage = actionError.text.trim() || actionOutput.text.trim() || I18n.t("Команда завершилась с ошибкой.", "The command failed.");
             else
                 root.lastMessage = "";
             Qt.callLater(root.refreshStatus);
+            Qt.callLater(root.refreshAutostart);
         }
+    }
+
+    Process {
+        id: profileSwitchProcess
+        stdout: StdioCollector { id: profileSwitchOutput }
+        stderr: StdioCollector { id: profileSwitchError }
+        onExited: exitCode => {
+            root.busy = false;
+            if (exitCode !== 0) {
+                root.selectedProfile = root.previousSelectedProfile;
+                savePreference("profile", root.selectedProfile);
+                root.lastMessage = profileSwitchError.text.trim() || profileSwitchOutput.text.trim() || I18n.t(
+                    "Не удалось переключить VPN. Предыдущее подключение восстановлено, если сервер доступен.",
+                    "Could not switch VPN. The previous connection was restored when reachable."
+                );
+            } else {
+                root.connectedSeconds = 0;
+                root.lastMessage = "";
+            }
+            Qt.callLater(root.refreshStatus);
+            Qt.callLater(root.refreshAutostart);
+        }
+    }
+
+    Process {
+        id: deleteProfileProcess
+        stdout: StdioCollector { id: deleteProfileOutput }
+        stderr: StdioCollector { id: deleteProfileError }
+        onExited: exitCode => root.finishProfileRemoval(
+            exitCode, deleteProfileOutput.text, deleteProfileError.text
+        )
     }
 
     Process {
@@ -1836,6 +1999,16 @@ Item {
         interval: 250
         repeat: false
         onTriggered: pingProcess.exec(root.pendingPingCommand)
+    }
+
+    Timer {
+        id: deleteProfileDelay
+        interval: 250
+        repeat: false
+        onTriggered: deleteProfileProcess.exec([
+            "pkexec", "/usr/bin/glow", "remove-profile",
+            "--system", "--name", root.pendingDeleteProfile
+        ])
     }
 
     Process {
