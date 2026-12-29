@@ -86,6 +86,7 @@ enum CommandKind {
         system: bool,
     },
     /// Delete a saved VPN profile.
+    #[command(name = "remove-profile")]
     RemoveProfile {
         /// Local profile name.
         #[arg(long)]
