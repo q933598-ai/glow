@@ -223,6 +223,19 @@ fn run() -> Result<(), String> {
             println!("Removed profile '{name}'.");
         }
         CommandKind::Ping { profile, all, system, engine } => {
+            // The AngelOS TUN latency check is allowed through a narrow Polkit
+            // action. Never let a caller supply an arbitrary executable path
+            // when this short-lived process is running with elevated privileges.
+            if effective_uid() == Some(0)
+                && engine != PathBuf::from("sing-box")
+                && engine != PathBuf::from("/usr/bin/sing-box")
+            {
+                return Err(
+                    "privileged Glow latency checks only support the trusted sing-box executable"
+                        .to_owned(),
+                );
+            }
+
             let targets = if all {
                 list_profiles(system).map_err(|error| error.to_string())?
             } else if let Some(profile) = profile {
