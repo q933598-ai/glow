@@ -41,6 +41,7 @@ Item {
     property string serviceState: ""
     property bool busy: false
     property bool importDialogOpen: false
+    property bool deleteConfirmOpen: false
     property string newProfileName: "default"
     property string vlessLink: ""
     property string pendingImportLink: ""
@@ -408,7 +409,7 @@ Item {
         persistGroups();
     }
 
-    function removeProfile(profileName) {
+    function askRemoveProfile(profileName) {
         if (busy || pingBusy)
             return;
         if (profileName === selectedProfile && (connected || autostartEnabled)) {
@@ -420,6 +421,19 @@ Item {
         }
 
         pendingDeleteProfile = profileName;
+        deleteConfirmOpen = true;
+    }
+
+    function cancelRemoveProfile() {
+        deleteConfirmOpen = false;
+        pendingDeleteProfile = "";
+    }
+
+    function confirmRemoveProfile() {
+        if (!pendingDeleteProfile || busy)
+            return;
+
+        deleteConfirmOpen = false;
         pendingDeleteReopen = selectedMode === "tun";
         busy = true;
         lastMessage = "";
@@ -427,7 +441,7 @@ Item {
             popup.visible = false;
             deleteProfileDelay.start();
         } else {
-            deleteProfileProcess.exec(["glow", "remove-profile", "--name", profileName]);
+            deleteProfileProcess.exec(["glow", "remove-profile", "--name", pendingDeleteProfile]);
         }
     }
 
@@ -976,7 +990,19 @@ Item {
                                                 border.width: root.selectedProfile === profileName ? 1 : 0
                                                 border.color: Skin.accent
 
+                                                MouseArea {
+                                                    anchors.fill: parent
+                                                    z: 0
+                                                    enabled: !root.busy && !root.pingBusy
+                                                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                                    onClicked: {
+                                                        root.chooseGroup(groupDelegate.groupData.id);
+                                                        root.chooseProfile(profileName);
+                                                    }
+                                                }
+
                                                 Row {
+                                                    z: 1
                                                     anchors.fill: parent
                                                     anchors.leftMargin: Skin.px(9)
                                                     anchors.rightMargin: Skin.px(8)
@@ -1015,22 +1041,19 @@ Item {
                                                         width: Skin.px(24)
                                                         compact: true
                                                         flat: true
-                                                        icon: "trash-2"
+                                                        icon: ""
                                                         enabled: !root.busy && !root.pingBusy
                                                             && !(profileName === root.selectedProfile && (root.connected || root.autostartEnabled))
-                                                        onClicked: root.removeProfile(profileName)
+                                                        onClicked: root.askRemoveProfile(profileName)
+
+                                                        GlowTrashIcon {
+                                                            anchors.centerIn: parent
+                                                            iconPixel: Skin.px(1)
+                                                            tint: Skin.warn
+                                                        }
                                                     }
                                                 }
 
-                                                MouseArea {
-                                                    anchors.fill: profileLabel
-                                                    enabled: !root.busy && !root.pingBusy
-                                                    cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                                    onClicked: {
-                                                        root.chooseGroup(groupDelegate.groupData.id);
-                                                        root.chooseProfile(profileName);
-                                                    }
-                                                }
                                             }
                                         }
 
@@ -2044,6 +2067,90 @@ Item {
             "pkexec", "/usr/bin/glow", "import",
             "--system", "--name", root.pendingImportName, "--stdin"
         ])
+    }
+
+    // Explicit confirmation overlay for destructive profile removal.
+    PanelWindow {
+        id: deleteConfirmWindow
+        screen: root.barWindow && root.barWindow.screen ? root.barWindow.screen : null
+        visible: root.deleteConfirmOpen
+        anchors {
+            top: true
+            bottom: true
+            left: true
+            right: true
+        }
+        exclusionMode: ExclusionMode.Ignore
+        color: "#66000000"
+        WlrLayershell.namespace: "glow-delete-confirm"
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.keyboardFocus: visible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+
+        PxWindow {
+            id: deleteConfirmDialog
+            z: 1
+            anchors.centerIn: parent
+            width: Skin.px(310)
+            height: titleHeight + deleteConfirmColumn.implicitHeight + Skin.px(24)
+            title: I18n.t("Удалить сервер", "Remove server")
+            icon: "shield"
+            onCloseClicked: root.cancelRemoveProfile()
+
+            Column {
+                id: deleteConfirmColumn
+                width: parent.width
+                spacing: Skin.px(8)
+
+                Item {
+                    width: parent.width
+                    height: Skin.px(34)
+                    GlowTrashIcon {
+                        anchors.centerIn: parent
+                        iconPixel: Skin.px(2)
+                        tint: Skin.warn
+                    }
+                }
+
+                PxText {
+                    width: parent.width
+                    kind: "title"
+                    text: I18n.t("Вы точно хотите удалить?", "Are you sure you want to delete it?")
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                }
+
+                PxText {
+                    width: parent.width
+                    kind: "tiny"
+                    color: Skin.textDim
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    text: I18n.t(
+                        "Сервер «" + root.pendingDeleteProfile + "» будет удалён из сохранённых VPN-профилей.",
+                        "Server “" + root.pendingDeleteProfile + "” will be removed from your saved VPN profiles."
+                    )
+                }
+
+                Row {
+                    width: parent.width
+                    spacing: Skin.px(6)
+
+                    PxButton {
+                        width: (parent.width - Skin.px(6)) / 2
+                        text: I18n.t("Отмена", "Cancel")
+                        onClicked: root.cancelRemoveProfile()
+                    }
+
+                    PxButton {
+                        width: (parent.width - Skin.px(6)) / 2
+                        danger: true
+                        text: I18n.t("Удалить", "Delete")
+                        enabled: !root.busy
+                        onClicked: root.confirmRemoveProfile()
+                    }
+                }
+            }
+        }
     }
 
     // Let the xdg_popup disappear before opening the keyboard-focused layer overlay.
