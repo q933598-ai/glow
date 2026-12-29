@@ -17,6 +17,13 @@ install -Dm644 "$USER_UNIT" "$USER_DEST"
 sudo systemctl daemon-reload
 systemctl --user daemon-reload
 
+# Older Glow versions created the system profile directory as 0700. The
+# panel needs to list profile names without reading the root-owned secrets.
+if [[ -d /etc/glow/profiles ]]; then
+  sudo chmod 0755 /etc/glow/profiles
+  sudo find /etc/glow/profiles -maxdepth 1 -type f -name '*.vless' -exec chmod 0600 {} +
+fi
+
 printf 'Installed Glow system service: %s\n' "$SYSTEM_DEST"
 printf 'Installed Glow user service: %s\n' "$USER_DEST"
 printf 'Existing enablement is preserved. The system service defaults to profile "default".\n'
