@@ -92,7 +92,7 @@ The existing \`glow-ipc\` crate defines versioned messages, but a Unix socket tr
 
 The existing IPC message crate has no Unix socket transport, authorization or persistent daemon yet. The panel does not depend on a long-running Glow daemon at this stage.
 
-The latency check command starts a temporary sing-box mixed listener on loopback with desktop proxy changes disabled, then measures a real TCP connection through the selected VLESS profile. It tries `www.cloudflare.com:443`, `www.google.com:443` and `example.com:443` in order, so one blocked target does not automatically mark a working profile offline. It is a TCP connection-time probe, not ICMP ping. `glow ping --all` repeats that test for every saved profile; TUN profile checks require administrator authorization because their VLESS files are root-readable only.
+The latency check command starts a temporary sing-box mixed listener on loopback with desktop proxy changes disabled, then measures a real TCP connection through the selected VLESS profile. It first tries stable HTTPS endpoints by IP (`1.1.1.1:443` and `8.8.8.8:443`) so DNS failures do not hide an otherwise working route, then falls back to `www.cloudflare.com:443` and `example.com:443`. It is a TCP connection-time probe, not ICMP ping. `glow ping --all` repeats that test for every saved profile; TUN profile checks require administrator authorization because their VLESS files are root-readable only.
 
 ## Failure behavior
 
