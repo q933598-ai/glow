@@ -1,10 +1,31 @@
-/* Glow VPN: allow the logged-in wheel user to start/stop/restart only glow.service.
- * This does not grant general root access or permission to edit the unit/profile.
+/* Glow VPN Polkit permissions.
+ *
+ * The CLI allowlist below is matched through dedicated PolicyKit actions,
+ * each bound to /usr/bin/glow and one exact first argument in the .policy
+ * file. It does not authorize arbitrary pkexec programs or a root shell.
  */
 polkit.addRule(function(action, subject) {
+    var glowCliActions = [
+        "org.q933598.glow.import",
+        "org.q933598.glow.remove-profile",
+        "org.q933598.glow.ping",
+        "org.q933598.glow.select-system-profile",
+        "org.q933598.glow.autostart"
+    ];
+
+    if (glowCliActions.indexOf(action.id) !== -1 &&
+        subject.active &&
+        subject.local &&
+        subject.isInGroup("wheel")) {
+        return polkit.Result.YES;
+    }
+
+    // Keep service control limited to glow.service and its lifecycle verbs.
     if (action.id === "org.freedesktop.systemd1.manage-units" &&
         action.lookup("unit") === "glow.service" &&
-        (action.lookup("verb") === "start" || action.lookup("verb") === "stop" || action.lookup("verb") === "restart") &&
+        (action.lookup("verb") === "start" ||
+         action.lookup("verb") === "stop" ||
+         action.lookup("verb") === "restart") &&
         subject.active &&
         subject.local &&
         subject.isInGroup("wheel")) {
