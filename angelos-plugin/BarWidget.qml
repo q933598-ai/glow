@@ -1419,14 +1419,14 @@ Item {
                         visible: true
                         model: root.profileNames.map(name => ({ label: name, value: name }))
                         currentValue: root.selectedProfile
-                        enabled: !root.busy && !root.connected
+                        enabled: !root.busy && !root.pingBusy
                         placeholder: I18n.t("Нет сохранённых профилей", "No saved profiles")
                         onActivated: value => root.chooseProfile(value)
                     }
 
                     PxText {
                         width: parent.width
-                        visible: root.selectedMode === "tun"
+                        visible: root.selectedMode === "tun" && !root.connected
                         text: I18n.t("Выбранный TUN-профиль будет активирован при следующем подключении.", "The selected TUN profile is activated on the next connection.")
                         color: Skin.textDim
                         kind: "tiny"
@@ -1888,6 +1888,7 @@ Item {
                     root.savePreference("tun_profile", root.selectedProfile);
                 } else {
                     root.connectedSeconds = 0;
+                    Qt.callLater(root.refreshConnectionTime);
                 }
             }
             root.busy = false;
@@ -1916,6 +1917,7 @@ Item {
             } else {
                 root.connectedSeconds = 0;
                 root.lastMessage = "";
+                Qt.callLater(root.refreshConnectionTime);
             }
             Qt.callLater(root.refreshStatus);
             Qt.callLater(root.refreshAutostart);
