@@ -17,12 +17,21 @@ Item {
     property int hpad: -1
     property bool barInk: false
 
-    property string selectedProfile: plugin ? plugin.get("profile", "default") : "default"
     property string selectedMode: plugin ? plugin.get("mode", "system-proxy") : "system-proxy"
+    property string selectedProfile: plugin
+        ? plugin.get(selectedMode === "tun" ? "tun_profile" : "profile", "default")
+        : "default"
     property var profileNames: []
     property bool connected: false
     property bool statusKnown: false
     property bool statusInitialized: false
+    property int connectedSeconds: 0
+    property bool autostartEnabled: false
+    property bool pendingAutostart: false
+    property string pingResultsText: ""
+    property bool pingBusy: false
+    property string editingGroupId: ""
+    property string editingGroupName: ""
     property bool auraEnabled: readBooleanPreference("connection_aura", true)
     property bool phonkEnabled: readBooleanPreference("connection_phonk", true)
     property bool auraActive: false
@@ -93,9 +102,17 @@ Item {
         }
     }
 
+    function groupStorageKey() {
+        return selectedMode === "tun" ? "profile_groups_tun_json" : "profile_groups_json";
+    }
+
     function refreshProfiles() {
-        if (!profilesProcess.running)
-            profilesProcess.exec(["glow", "profiles"]);
+        if (profilesProcess.running)
+            return;
+        const command = ["glow", "profiles"];
+        if (selectedMode === "tun")
+            command.push("--system");
+        profilesProcess.exec(command);
     }
 
     function refreshStatus() {
@@ -107,27 +124,98 @@ Item {
         statusProcess.exec(command);
     }
 
+    function refreshAutostart() {
+        if (autostartStatusProcess.running)
+            return;
+        const command = selectedMode === "tun"
+            ? ["systemctl", "is-enabled", "glow.service"]
+            : ["systemctl", "--user", "is-enabled", serviceName()];
+        autostartStatusProcess.exec(command);
+    }
+
+    function refreshConnectionTime() {
+        if (!connected || connectionTimeProcess.running)
+            return;
+        connectionTimeProcess.exec([
+            "sh", "-c",
+            'if [ "$1" = "tun" ]; then systemctl show -p ActiveEnterTimestampMonotonic --value glow.service; else systemctl --user show -p ActiveEnterTimestampMonotonic --value "$2"; fi; cat /proc/uptime',
+            "glow", selectedMode, serviceName()
+        ]);
+    }
+
+    function formattedConnectionTime() {
+        const hours = Math.floor(connectedSeconds / 3600);
+        const minutes = Math.floor((connectedSeconds % 3600) / 60);
+        const seconds = connectedSeconds % 60;
+        return [hours, minutes, seconds].map(value => String(value).padStart(2, "0")).join(":");
+    }
+
+    function setAutostart(value) {
+        if (busy)
+            return;
+        pendingAutostart = value;
+        busy = true;
+        lastMessage = "";
+        const command = selectedMode === "tun"
+            ? ["pkexec", "/usr/bin/glow", "autostart", "--profile", selectedProfile, value ? "--enable" : "--disable"]
+            : ["systemctl", "--user", value ? "enable" : "disable", serviceName()];
+        if (selectedMode === "tun") {
+            popup.visible = false;
+            autostartDelay.start();
+        } else {
+            autostartProcess.exec(command);
+        }
+    }
+
+    function runPing(allProfiles) {
+        if (pingBusy)
+            return;
+        if (!allProfiles && !selectedProfile) {
+            lastMessage = I18n.t("Сначала выбери VPN.", "Select a VPN first.");
+            return;
+        }
+        pingBusy = true;
+        pingResultsText = "";
+        const command = ["glow", "ping"];
+        if (allProfiles)
+            command.push("--all");
+        else
+            command.push("--profile", selectedProfile);
+        if (selectedMode === "tun")
+            command.push("--system");
+        pingProcess.exec(command);
+    }
+
     function chooseMode(value) {
         selectedMode = value;
         savePreference("mode", value);
+        selectedProfile = plugin
+            ? plugin.get(value === "tun" ? "tun_profile" : "profile", "default")
+            : "default";
+        profileGroups = [];
+        groupsInitialized = false;
+        editingGroupId = "";
+        refreshProfiles();
         refreshStatus();
+        refreshAutostart();
     }
 
     function chooseProfile(value) {
         selectedProfile = value;
-        savePreference("profile", value);
+        savePreference(selectedMode === "tun" ? "tun_profile" : "profile", value);
         refreshStatus();
+        refreshAutostart();
     }
 
     function persistGroups() {
-        savePreference("profile_groups_json", JSON.stringify(profileGroups));
+        savePreference(groupStorageKey(), JSON.stringify(profileGroups));
     }
 
     function reconcileGroups() {
         let source = profileGroups;
         if (!groupsInitialized) {
             source = [];
-            const stored = plugin ? plugin.get("profile_groups_json", "") : "";
+            const stored = plugin ? plugin.get(groupStorageKey(), "") : "";
             try {
                 if (typeof stored === "string" && stored.length > 0)
                     source = JSON.parse(stored);
@@ -256,20 +344,56 @@ Item {
         persistGroups();
     }
 
-    function assignProfileToSelectedGroup(profileName) {
+    function assignProfileToGroup(profileName, groupId) {
         let next = profileGroups.map(group => ({
             id: group.id,
             name: group.name,
             profiles: group.profiles.filter(name => name !== profileName)
         }));
-        const target = next.find(group => group.id === selectedGroupId) || next[0];
+        const target = next.find(group => group.id === groupId) || next[0];
         if (target && target.profiles.indexOf(profileName) < 0)
             target.profiles.push(profileName);
         profileGroups = next;
         persistGroups();
     }
 
+    function assignProfileToSelectedGroup(profileName) {
+        assignProfileToGroup(profileName, selectedGroupId);
+    }
+
+    function beginRenameGroup(group) {
+        editingGroupId = group.id;
+        editingGroupName = group.name;
+    }
+
+    function commitGroupRename() {
+        const nextName = editingGroupName.trim();
+        if (nextName.length === 0) {
+            editingGroupId = "";
+            return;
+        }
+        profileGroups = profileGroups.map(group => group.id === editingGroupId
+            ? { id: group.id, name: nextName.slice(0, 40), profiles: group.profiles }
+            : group);
+        editingGroupId = "";
+        persistGroups();
+    }
+
+    function cancelGroupRename() {
+        editingGroupId = "";
+        editingGroupName = "";
+    }
+
     function openImportDialog() {
+        if (!newProfileName || profileNames.indexOf(newProfileName) >= 0) {
+            let suffix = 1;
+            let candidate = "vpn-" + suffix;
+            while (profileNames.indexOf(candidate) >= 0) {
+                suffix += 1;
+                candidate = "vpn-" + suffix;
+            }
+            newProfileName = candidate;
+        }
         // PopupWindow is an xdg_popup; it is not a reliable keyboard-input surface
         // for text fields on every Wayland compositor. Move editing to a layer overlay.
         popup.visible = false;
@@ -287,17 +411,16 @@ Item {
 
         busy = true;
         lastMessage = "";
-        let command;
-        if (selectedMode === "tun") {
-            // A narrowly-scoped Polkit rule grants the active local wheel user
-            // permission to start/stop/restart only glow.service without a password.
-            command = ["systemctl", connected ? "stop" : "start", "glow.service"];
-        } else {
-            command = ["systemctl", "--user", connected ? "stop" : "start", serviceName()];
+        if (selectedMode === "tun" && !connected) {
+            popup.visible = false;
+            systemProfileDelay.start();
+            return;
         }
+
+        const command = selectedMode === "tun"
+            ? ["systemctl", "stop", "glow.service"]
+            : ["systemctl", "--user", connected ? "stop" : "start", serviceName()];
         if (selectedMode === "tun") {
-            // The AngelOS Polkit prompt is an exclusive layer-shell overlay.
-            // Close the bar popup first so it cannot retain keyboard focus in niri.
             queuedPrivilegedCommand = command;
             popup.visible = false;
             authDelay.start();
