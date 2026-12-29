@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>Glow</vendor>
+  <vendor_url>https://github.com/q933598-ai/glow</vendor_url>
+
+  <!-- Match only the named first argument of /usr/bin/glow. The rule file
+       grants these actions only to active local members of wheel. -->
+  <action id="org.q933598.glow.import">
+    <description>Import a Glow system VPN profile</description>
+    <message>Authentication is required to import a Glow system VPN profile</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/glow</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">import</annotate>
+  </action>
+
+  <action id="org.q933598.glow.remove-profile">
+    <description>Remove a Glow VPN profile</description>
+    <message>Authentication is required to remove a Glow VPN profile</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/glow</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">remove-profile</annotate>
+  </action>
+
+  <action id="org.q933598.glow.ping">
+    <description>Test a Glow VPN profile</description>
+    <message>Authentication is required to test a Glow VPN profile</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/glow</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">ping</annotate>
+  </action>
+
+  <action id="org.q933598.glow.select-system-profile">
+    <description>Select the active Glow TUN profile</description>
+    <message>Authentication is required to select the active Glow TUN profile</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/glow</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">select-system-profile</annotate>
+  </action>
+
+  <action id="org.q933598.glow.autostart">
+    <description>Change Glow VPN autostart</description>
+    <message>Authentication is required to change Glow VPN autostart</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/glow</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">autostart</annotate>
+  </action>
+</policyconfig>

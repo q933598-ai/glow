@@ -6,7 +6,7 @@ use std::{
 
 use clap::{Parser, Subcommand, ValueEnum};
 use glow_core::ConnectionMode;
-use glow_daemon::{list_profiles, run_profile, save_profile, validate_link};
+use glow_daemon::{list_profiles, ping_profile, remove_profile, run_profile, save_profile, set_system_profile, validate_link};
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum ModeArg {
@@ -84,6 +84,45 @@ enum CommandKind {
     Profiles {
         #[arg(long)]
         system: bool,
+    },
+    /// Delete a saved VPN profile.
+    #[command(name = "remove-profile")]
+    RemoveProfile {
+        /// Local profile name.
+        #[arg(long)]
+        name: String,
+        /// Delete from /etc/glow/profiles instead of the user directory (requires root).
+        #[arg(long)]
+        system: bool,
+    },
+    /// Measure latency through a saved VPN profile using a real TCP connection.
+    Ping {
+        /// Check one profile. Use --all to check every saved profile.
+        #[arg(long, conflicts_with = "all")]
+        profile: Option<String>,
+        /// Check every saved profile.
+        #[arg(long, conflicts_with = "profile")]
+        all: bool,
+        /// Read profiles from /etc/glow/profiles instead of the user directory.
+        #[arg(long)]
+        system: bool,
+        /// Path or command name of the sing-box executable.
+        #[arg(long, default_value = "sing-box")]
+        engine: PathBuf,
+    },
+    /// Select which system profile glow.service will use the next time it starts.
+    SelectSystemProfile {
+        #[arg(long)]
+        profile: String,
+    },
+    /// Enable or disable VPN autostart for the selected profile.
+    Autostart {
+        #[arg(long, default_value = "default")]
+        profile: String,
+        #[arg(long, conflicts_with = "disable")]
+        enable: bool,
+        #[arg(long, conflicts_with = "enable")]
+        disable: bool,
     },
     /// Show whether the boot-time Glow service is active.
     Status,
@@ -175,6 +214,81 @@ fn run() -> Result<(), String> {
                     println!("{profile}");
                 }
             }
+        }
+        CommandKind::RemoveProfile { name, system } => {
+            if system && effective_uid() != Some(0) {
+                return Err("deleting a system profile requires administrator privileges".to_owned());
+            }
+            remove_profile(&name, system).map_err(|error| error.to_string())?;
+            println!("Removed profile '{name}'.");
+        }
+        CommandKind::Ping { profile, all, system, engine } => {
+            // The AngelOS TUN latency check is allowed through a narrow Polkit
+            // action. Never let a caller supply an arbitrary executable path
+            // when this short-lived process is running with elevated privileges.
+            if effective_uid() == Some(0)
+                && engine != PathBuf::from("sing-box")
+                && engine != PathBuf::from("/usr/bin/sing-box")
+            {
+                return Err(
+                    "privileged Glow latency checks only support the trusted sing-box executable"
+                        .to_owned(),
+                );
+            }
+
+            let targets = if all {
+                list_profiles(system).map_err(|error| error.to_string())?
+            } else if let Some(profile) = profile {
+                vec![profile]
+            } else {
+                return Err("select --profile NAME or use --all".to_owned());
+            };
+
+            if targets.is_empty() {
+                return Err("no saved profiles were found".to_owned());
+            }
+
+            for name in targets {
+                match ping_profile(&name, &engine, system) {
+                    Ok(latency) => println!("{name}\t{} ms", latency.as_millis()),
+                    Err(error) => println!(
+                        "{name}\tERROR\t{}",
+                        error.to_string().replace('\n', " ").replace('\r', " ").replace('\t', " ")
+                    ),
+                }
+            }
+        }
+        CommandKind::SelectSystemProfile { profile } => {
+            if effective_uid() != Some(0) {
+                return Err("selecting a system TUN profile requires administrator privileges".to_owned());
+            }
+            let path = set_system_profile(&profile).map_err(|error| error.to_string())?;
+            println!("Selected system TUN profile '{profile}' ({})", path.display());
+        }
+        CommandKind::Autostart { profile, enable, disable } => {
+            if effective_uid() != Some(0) {
+                return Err("changing system VPN autostart requires administrator privileges".to_owned());
+            }
+            if enable == disable {
+                return Err("choose exactly one of --enable or --disable".to_owned());
+            }
+            if enable {
+                set_system_profile(&profile).map_err(|error| error.to_string())?;
+            }
+            let action = if enable { "enable" } else { "disable" };
+            let output = Command::new("systemctl")
+                .args([action, "glow.service"])
+                .output()
+                .map_err(|error| format!("could not run systemctl: {error}"))?;
+            if !output.status.success() {
+                let error = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+                return Err(if error.is_empty() {
+                    format!("systemctl {action} glow.service failed")
+                } else {
+                    error
+                });
+            }
+            println!("Glow system autostart {}", if enable { "enabled" } else { "disabled" });
         }
         CommandKind::Status => {
             let output = Command::new("systemctl")

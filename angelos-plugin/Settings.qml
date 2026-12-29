@@ -10,14 +10,14 @@ Column {
 
     PxGroup {
         title: I18n.t("Glow VPN", "Glow VPN")
-        icon: "shield"
+        icon: "lock"
         width: parent.width
 
         PxText {
             width: parent.width
             text: I18n.t(
-                "Управляй подключением через щит Glow на панели. В popup можно выбрать режим, профиль, подключиться и добавить VLESS-ссылку.",
-                "Control Glow from the shield icon in the panel. The popup lets you choose a mode and profile, connect, and import a VLESS link."
+                "Открой щит Glow на панели: слева переключаются серверы, настройки и информация. При добавлении VLESS-профиля можно выбрать существующую группу или создать новую.",
+                "Open the Glow shield in the panel. The sidebar switches between servers, settings and info. When importing a VLESS profile, choose an existing group or create a new one."
             )
             color: Skin.textDim
             wrapMode: Text.WordWrap
@@ -26,7 +26,7 @@ Column {
 
     PxGroup {
         title: I18n.t("System Proxy", "System Proxy")
-        icon: "network"
+        icon: "wifi"
         width: parent.width
 
         PxText {
@@ -57,7 +57,7 @@ Column {
 
     PxGroup {
         title: "TUN"
-        icon: "route"
+        icon: "plug"
         width: parent.width
 
         PxText {

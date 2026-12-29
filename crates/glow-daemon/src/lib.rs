@@ -8,12 +8,12 @@ use std::{
     env,
     fs::{self, OpenOptions},
     io::{self, Read, Write},
-    net::{SocketAddr, TcpListener, TcpStream},
+    net::{IpAddr, SocketAddr, TcpListener, TcpStream},
     path::{Path, PathBuf},
     process::{Child, Command, ExitStatus, Stdio},
     sync::atomic::{AtomicBool, Ordering},
     thread,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use glow_core::{ConnectionMode, VlessParseError, VlessProfile};
@@ -138,7 +138,12 @@ pub fn save_profile(
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&directory, fs::Permissions::from_mode(0o700))?;
+        // Allow the desktop user to list profile names without exposing the
+        // root-only VLESS files (which remain mode 0600).
+        fs::set_permissions(
+            &directory,
+            fs::Permissions::from_mode(if system { 0o755 } else { 0o700 }),
+        )?;
     }
 
     let destination = directory.join(format!("{name}.vless"));
@@ -203,6 +208,53 @@ pub fn list_profiles(system: bool) -> Result<Vec<String>, GlowError> {
     }
     profiles.sort();
     Ok(profiles)
+}
+
+/// Delete one saved profile without following paths outside the profile directory.
+pub fn remove_profile(name: &str, system: bool) -> Result<(), GlowError> {
+    validate_profile_name(name)?;
+    let path = profile_directory(system)?.join(format!("{name}.vless"));
+    fs::remove_file(path)?;
+    Ok(())
+}
+
+/// Select the system TUN profile used by glow.service on its next start.
+/// The selected name is stored separately from profile contents and is never
+/// accepted from an arbitrary path or shell fragment.
+pub fn set_system_profile(name: &str) -> Result<PathBuf, GlowError> {
+    validate_profile_name(name)?;
+    let _ = read_profile(name, true)?;
+    let directory = PathBuf::from("/etc/glow");
+    fs::create_dir_all(&directory)?;
+
+    let destination = directory.join("active-profile");
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let temporary = directory.join(format!(".active-profile-{}-{nonce}.tmp", std::process::id()));
+
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+
+    let write_result = (|| -> Result<(), GlowError> {
+        let mut file = options.open(&temporary)?;
+        writeln!(file, "GLOW_PROFILE={name}")?;
+        file.sync_all()?;
+        fs::rename(&temporary, &destination)?;
+        Ok(())
+    })();
+
+    if write_result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    write_result?;
+    Ok(destination)
 }
 
 fn check_config(engine: &Path, config_file: &TemporaryConfig) -> Result<(), GlowError> {
@@ -273,12 +325,28 @@ fn socks5_connect(local_port: u16, target_host: &str, target_port: u16) -> Resul
         return Err("local proxy did not accept unauthenticated SOCKS5".to_owned());
     }
 
-    let host = target_host.as_bytes();
-    if host.is_empty() || host.len() > u8::MAX as usize {
-        return Err("invalid preflight target host".to_owned());
+    // Use the correct SOCKS5 address type. Sending an IP literal as a domain
+    // unnecessarily invokes DNS and can make a healthy route look unavailable.
+    let mut request = vec![0x05, 0x01, 0x00];
+    match target_host.parse::<IpAddr>() {
+        Ok(IpAddr::V4(address)) => {
+            request.push(0x01);
+            request.extend_from_slice(&address.octets());
+        }
+        Ok(IpAddr::V6(address)) => {
+            request.push(0x04);
+            request.extend_from_slice(&address.octets());
+        }
+        Err(_) => {
+            let host = target_host.as_bytes();
+            if host.is_empty() || host.len() > u8::MAX as usize {
+                return Err("invalid preflight target host".to_owned());
+            }
+            request.push(0x03);
+            request.push(host.len() as u8);
+            request.extend_from_slice(host);
+        }
     }
-    let mut request = vec![0x05, 0x01, 0x00, 0x03, host.len() as u8];
-    request.extend_from_slice(host);
     request.extend_from_slice(&target_port.to_be_bytes());
     stream
         .write_all(&request)
@@ -366,6 +434,62 @@ fn preflight(
     let _ = child.kill();
     let _ = child.wait();
     probe_result
+}
+
+/// Measure the VLESS route by opening a real TCP connection through a temporary
+/// loopback SOCKS listener. This is a connection-latency probe, not ICMP ping.
+pub fn ping_profile(
+    name: &str,
+    engine: &Path,
+    system_profile: bool,
+) -> Result<Duration, GlowError> {
+    let link = read_profile(name, system_profile)?;
+    let profile = VlessProfile::parse(&link)?;
+
+    let reservation = TcpListener::bind("127.0.0.1:0")?;
+    let port = reservation.local_addr()?.port();
+    drop(reservation);
+
+    let mut config = profile.sing_box_config(ConnectionMode::SystemProxy);
+    config["inbounds"][0]["listen_port"] = json!(port);
+    config["inbounds"][0]["set_system_proxy"] = json!(false);
+
+    let config_file = TemporaryConfig::create(&config, false)?;
+    check_config(engine, &config_file)?;
+
+    let mut child = Command::new(engine)
+        .arg("run")
+        .arg("-c")
+        .arg(&config_file.path)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|error| GlowError::EngineStart(format!("{}: {error}", engine.display())))?;
+
+    let result = (|| -> Result<Duration, GlowError> {
+        wait_for_proxy(&mut child, port)?;
+
+        // Prefer stable public HTTPS endpoints by IP so a profile is not
+        // marked offline merely because remote DNS is blocked or misconfigured.
+        let targets = ["1.1.1.1", "8.8.8.8", "www.cloudflare.com", "example.com"];
+        let mut errors = Vec::new();
+        for target in targets {
+            let started = Instant::now();
+            match socks5_connect(port, target, 443) {
+                Ok(()) => return Ok(started.elapsed()),
+                Err(error) => errors.push(format!("{target}: {error}")),
+            }
+        }
+
+        Err(GlowError::PreflightFailed(format!(
+            "the VLESS route could not establish a TCP connection to any latency target ({})",
+            errors.join("; ")
+        )))
+    })();
+
+    let _ = child.kill();
+    let _ = child.wait();
+    result
 }
 
 /// Validate a link by asking sing-box to parse the generated config.
