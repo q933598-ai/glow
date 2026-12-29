@@ -223,7 +223,7 @@ fn run() -> Result<(), String> {
                     Ok(latency) => println!("{name}\t{} ms", latency.as_millis()),
                     Err(error) => println!(
                         "{name}\tERROR\t{}",
-                        error.to_string().replace(['\\n', '\\r', '\\t'], " ")
+                        error.to_string().replace('\n', " ").replace('\r', " ").replace('\t', " ")
                     ),
                 }
             }
