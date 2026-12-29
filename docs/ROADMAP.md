@@ -37,7 +37,9 @@
 
 - [ ] Parse subscription URLs
 - [ ] Refresh subscriptions safely
-- [ ] Add profile selection and latency checks
+- [x] Add profile selection and TCP latency checks
+- [x] Keep separately named TUN and System Proxy profiles without import-time overwrite
+- [x] Add editable groups and profile moves in the AngelOS UI
 - [ ] Securely store subscription credentials
 
 ## Phase 4 — AngelOS
@@ -47,6 +49,8 @@
 - [x] Add guarded systemd core restart and AngelOS shell reload actions
 - [x] Add profile import through stdin and profile selection
 - [x] Add System Proxy user-unit and TUN system-service controls
+- [x] Add selected-profile connection uptime and one/all-profile TCP latency checks
+- [x] Add per-profile System Proxy login autostart and selected-profile TUN boot autostart
 - [ ] Replace direct CLI/systemd calls with authenticated daemon IPC
 - [ ] Add the full manager window
 - [ ] Verify Pixel and Golden Gate themes on a live AngelOS session
