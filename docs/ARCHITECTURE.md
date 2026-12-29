@@ -58,23 +58,29 @@ The generated mixed inbound listens only on \`127.0.0.1:2080\` and enables sing-
 
 ## Profiles and secrets
 
-- User profiles: \`$XDG_CONFIG_HOME/glow/profiles/<name>.vless\` or \`~/.config/glow/profiles/<name>.vless\`.
-- System profiles: \`/etc/glow/profiles/<name>.vless\`.
+- User profiles: `$XDG_CONFIG_HOME/glow/profiles/<name>.vless` or `~/.config/glow/profiles/<name>.vless`.
+- System profiles: `/etc/glow/profiles/<name>.vless`.
 - Profile names are restricted to ASCII letters, digits, hyphens and underscores.
-- Profile files are mode \`0600\`; profile directories are mode \`0700\`.
-- Generated engine config lives in a private temporary directory or \`/run/glow\`, also mode \`0600\`.
+- Profile files are mode `0600`; user profile directories are mode `0700`.
+- The system profile directory is mode `0755` so the panel can list names without reading root-owned VLESS files.
+- The active TUN profile name is stored in the root-owned `/etc/glow/active-profile` EnvironmentFile. The system service falls back to `default` when no selection has been made.
+- Generated engine config lives in a private temporary directory or `/run/glow`, also mode `0600`.
 
-The VLESS URL itself is never logged by Glow.
+The VLESS URL itself is never logged by Glow. Import refuses to replace an existing profile unless the CLI is explicitly given `--force`.
 
 ## Boot behavior
 
-The systemd unit runs:
+The systemd unit reads the selected system profile and runs:
 
-\`\`\`text
-glow connect --system --profile default --mode tun
-\`\`\`
+```text
+glow connect --system --profile ${GLOW_PROFILE} --mode tun
+```
 
-This is a supervised foreground process. systemd owns its process group and restarts it if the preflight or sing-box exits unexpectedly. It does not depend on Niri, Quickshell or a user login.
+The AngelOS UI selects a profile by calling the root-only `glow select-system-profile --profile NAME`, which atomically updates `/etc/glow/active-profile`. TUN autostart is managed by enabling or disabling `glow.service`; the UI uses a root-authorized `glow autostart` command to update the selected profile before enabling the unit.
+
+System Proxy uses the templated user unit `glow-user@NAME.service`, installed under the user's systemd manager and wanted by `default.target`. This starts the selected proxy profile at desktop login rather than before the graphical session.
+
+Both are supervised foreground processes. systemd owns each process group and restarts on unexpected failures. The system TUN service remains independent of Niri, Quickshell and user login.
 
 ## Planned IPC
 
@@ -85,6 +91,8 @@ The existing \`glow-ipc\` crate defines versioned messages, but a Unix socket tr
 - Profile import: the popup passes the VLESS link to `glow import --stdin`, avoiding command-line arguments.
 
 The existing IPC message crate has no Unix socket transport, authorization or persistent daemon yet. The panel does not depend on a long-running Glow daemon at this stage.
+
+The latency check command starts a temporary sing-box mixed listener on loopback with desktop proxy changes disabled, then measures a real TCP connection to `www.cloudflare.com:443` through the selected VLESS profile. It is a TCP connection-time probe, not ICMP ping. `glow ping --all` repeats that test for every saved profile; TUN profile checks require administrator authorization because their VLESS files are root-readable only.
 
 ## Failure behavior
 
