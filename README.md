@@ -16,10 +16,14 @@ Glow is designed as a standalone Linux service with a native AngelOS panel plugi
 - [x] Run sing-box from the Rust CLI.
 - [x] Support GUI profile import over stdin without exposing the VLESS link in argv.
 - [x] Preflight the VLESS outbound through a temporary loopback proxy before applying TUN routes or desktop proxy settings.
-- [x] Provide a systemd unit template for TUN autostart.
+- [x] Provide system and user systemd units for TUN boot autostart and System Proxy login autostart.
+- [x] Store multiple named VPN profiles independently in TUN and System Proxy modes.
+- [x] Organize named profiles into editable groups and move them between groups.
+- [x] Measure TCP latency through one VPN profile or all saved profiles.
+- [x] Show connection uptime and configure autostart from the AngelOS panel.
 - [x] AngelOS panel popup with profile import, mode selection, status and start/stop controls.
 - [ ] Persistent daemon IPC for independent lifecycle and live event streaming.
-- [ ] Subscription URL refresh and multi-profile UI.
+- [ ] Subscription URL refresh.
 - [ ] Test against real provider profiles on Arch/CachyOS.
 
 ## AngelOS popup
