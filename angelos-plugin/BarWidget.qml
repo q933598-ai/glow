@@ -22,6 +22,9 @@ Item {
         ? plugin.get(selectedMode === "tun" ? "tun_profile" : "profile", "default")
         : "default"
     property var profileNames: []
+    property bool profileRefreshPending: false
+    property string profilesRequestedMode: ""
+    property var pingResults: ({})
     property bool connected: false
     property bool statusKnown: false
     property bool statusInitialized: false
@@ -109,8 +112,12 @@ Item {
     }
 
     function refreshProfiles() {
-        if (profilesProcess.running)
+        if (profilesProcess.running) {
+            profileRefreshPending = true;
             return;
+        }
+        profileRefreshPending = false;
+        profilesRequestedMode = selectedMode;
         const command = ["glow", "profiles"];
         if (selectedMode === "tun")
             command.push("--system");
@@ -194,6 +201,9 @@ Item {
         selectedProfile = plugin
             ? plugin.get(value === "tun" ? "tun_profile" : "profile", "default")
             : "default";
+        selectedGroupId = plugin
+            ? plugin.get(value === "tun" ? "selected_group_tun" : "selected_group", "main")
+            : "main";
         profileGroups = [];
         groupsInitialized = false;
         editingGroupId = "";
@@ -387,6 +397,12 @@ Item {
     }
 
     function openImportDialog() {
+        if (busy)
+            return;
+        if (connected) {
+            lastMessage = I18n.t("Сначала отключи текущий VPN, чтобы добавить новый профиль.", "Disconnect the current VPN before importing another profile.");
+            return;
+        }
         if (!newProfileName || profileNames.indexOf(newProfileName) >= 0) {
             let suffix = 1;
             let candidate = "vpn-" + suffix;
