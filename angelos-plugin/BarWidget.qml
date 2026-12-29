@@ -993,7 +993,7 @@ Item {
                                                         color: Skin.ink(root.screenName)
                                                         verticalAlignment: Text.AlignVCenter
                                                         elide: Text.ElideRight
-                                                        width: parent.width - Skin.px(120)
+                                                        width: parent.width - Skin.px(140)
                                                     }
                                                     PxText {
                                                         kind: "tiny"
@@ -1016,7 +1016,6 @@ Item {
                                                         compact: true
                                                         flat: true
                                                         icon: "trash-2"
-                                                        tooltip: I18n.t("Удалить сервер", "Remove server")
                                                         enabled: !root.busy && !root.pingBusy
                                                             && !(profileName === root.selectedProfile && (root.connected || root.autostartEnabled))
                                                         onClicked: root.removeProfile(profileName)
@@ -1828,7 +1827,7 @@ Item {
                 if (root.switchingProfile) {
                     root.switchingProfile = false;
                     root.selectedProfile = root.previousSelectedProfile;
-                    savePreference("tun_profile", root.selectedProfile);
+                    root.savePreference("tun_profile", root.selectedProfile);
                 }
                 root.busy = false;
                 root.lastMessage = systemProfileError.text.trim() || systemProfileOutput.text.trim() || I18n.t("Не удалось выбрать TUN-профиль.", "Could not select the TUN profile.");
@@ -1858,6 +1857,8 @@ Item {
                 return columns[0] + " — " + (value || I18n.t("нет результата", "no result"));
             }).join("\n");
             root.pingResults = nextResults;
+            if (Object.keys(nextResults).some(name => nextResults[name] === "ERR"))
+                root.lastMessage = root.pingResultsText;
 
             if (root.pingResultsText === "") {
                 const detail = pingError.text.trim();
@@ -1884,7 +1885,7 @@ Item {
                 root.switchingProfile = false;
                 if (exitCode !== 0) {
                     root.selectedProfile = root.previousSelectedProfile;
-                    savePreference("tun_profile", root.selectedProfile);
+                    root.savePreference("tun_profile", root.selectedProfile);
                 } else {
                     root.connectedSeconds = 0;
                 }
@@ -1907,7 +1908,7 @@ Item {
             root.busy = false;
             if (exitCode !== 0) {
                 root.selectedProfile = root.previousSelectedProfile;
-                savePreference("profile", root.selectedProfile);
+                root.savePreference("profile", root.selectedProfile);
                 root.lastMessage = profileSwitchError.text.trim() || profileSwitchOutput.text.trim() || I18n.t(
                     "Не удалось переключить VPN. Предыдущее подключение восстановлено, если сервер доступен.",
                     "Could not switch VPN. The previous connection was restored when reachable."
