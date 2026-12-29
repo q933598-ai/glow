@@ -727,7 +727,7 @@ Item {
                             compact: true
                             flat: true
                             icon: "plus"
-                            enabled: !root.busy
+                            enabled: !root.busy && !root.connected
                             onClicked: root.openImportDialog()
                         }
                     }
