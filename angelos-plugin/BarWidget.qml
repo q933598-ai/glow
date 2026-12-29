@@ -47,6 +47,7 @@ Item {
     property string pendingImportName: ""
     property string lastMessage: ""
     property var queuedPrivilegedCommand: []
+    property var pendingPingCommand: []
     property string activePage: "servers"
     property var profileGroups: []
     property var collapsedGroups: []
@@ -191,9 +192,14 @@ Item {
             command.push("--all");
         else
             command.push("--profile", selectedProfile);
-        if (selectedMode === "tun")
+        if (selectedMode === "tun") {
             command.push("--system");
-        pingProcess.exec(command);
+            pendingPingCommand = ["/usr/bin/pkexec", "/usr/bin/glow"].concat(command.slice(1));
+            popup.visible = false;
+            pingDelay.start();
+        } else {
+            pingProcess.exec(command);
+        }
     }
 
     function chooseMode(value) {
@@ -289,7 +295,7 @@ Item {
         }
         if (!selectedExists) {
             selectedGroupId = profileGroups[0].id;
-            savePreference("selected_group", selectedGroupId);
+            savePreference(selectedMode === "tun" ? "selected_group_tun" : "selected_group", selectedGroupId);
         }
 
         persistGroups();
@@ -400,10 +406,6 @@ Item {
     function openImportDialog() {
         if (busy)
             return;
-        if (connected) {
-            lastMessage = I18n.t("Сначала отключи текущий VPN, чтобы добавить новый профиль.", "Disconnect the current VPN before importing another profile.");
-            return;
-        }
         if (!newProfileName || profileNames.indexOf(newProfileName) >= 0) {
             let suffix = 1;
             let candidate = "vpn-" + suffix;
@@ -491,6 +493,13 @@ Item {
         }
         if (!link) {
             lastMessage = I18n.t("Вставь VLESS-ссылку.", "Paste a VLESS share link.");
+            return;
+        }
+        if (profileNames.indexOf(profile) >= 0) {
+            lastMessage = I18n.t(
+                "VPN с таким именем уже есть. Выбери другое имя, чтобы не перезаписать профиль.",
+                "A VPN with this name already exists. Choose another name so the saved profile is not replaced."
+            );
             return;
         }
 
@@ -1576,7 +1585,13 @@ Item {
                 );
                 root.newProfileName = importedName;
                 root.assignProfileToSelectedGroup(importedName);
-                root.chooseProfile(importedName);
+                if (!root.connected)
+                    root.chooseProfile(importedName);
+                else
+                    root.lastMessage = I18n.t(
+                        "VPN добавлен в группу. Переключить его можно после отключения текущего.",
+                        "VPN added to the group. You can switch to it after disconnecting the active VPN."
+                    );
                 root.refreshProfiles();
             } else {
                 root.lastMessage = tunImportError.text.trim() || tunImportOutput.text.trim() || I18n.t(
@@ -1725,7 +1740,13 @@ Item {
                 root.lastMessage = I18n.t("Профиль сохранён.", "Profile saved.");
                 root.newProfileName = importedName;
                 root.assignProfileToSelectedGroup(importedName);
-                root.chooseProfile(importedName);
+                if (!root.connected)
+                    root.chooseProfile(importedName);
+                else
+                    root.lastMessage = I18n.t(
+                        "VPN добавлен в группу. Переключить его можно после отключения текущего.",
+                        "VPN added to the group. You can switch to it after disconnecting the active VPN."
+                    );
                 root.refreshProfiles();
             } else {
                 root.lastMessage = importError.text.trim() || importOutput.text.trim() || I18n.t("Не удалось сохранить профиль.", "Could not save the profile.");
@@ -1765,6 +1786,13 @@ Item {
             "--profile", root.selectedProfile,
             root.pendingAutostart ? "--enable" : "--disable"
         ])
+    }
+
+    Timer {
+        id: pingDelay
+        interval: 250
+        repeat: false
+        onTriggered: pingProcess.exec(root.pendingPingCommand)
     }
 
     Process {
