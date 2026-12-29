@@ -45,6 +45,8 @@ Item {
     property string vlessLink: ""
     property string pendingImportLink: ""
     property string pendingImportName: ""
+    property string pendingImportGroupId: "main"
+    property string newImportGroupName: ""
     property string lastMessage: ""
     property var queuedPrivilegedCommand: []
     property var pendingPingCommand: []
@@ -338,19 +340,6 @@ Item {
         savePreference(selectedMode === "tun" ? "selected_group_tun" : "selected_group", groupId);
     }
 
-    function createGroup() {
-        const id = "group-" + Date.now();
-        const next = profileGroups.slice();
-        next.push({
-            id: id,
-            name: I18n.t("Группа ", "Group ") + (next.length + 1),
-            profiles: []
-        });
-        profileGroups = next;
-        chooseGroup(id);
-        persistGroups();
-    }
-
     function removeGroup(groupId) {
         if (profileGroups.length <= 1)
             return;
@@ -386,8 +375,29 @@ Item {
         persistGroups();
     }
 
-    function assignProfileToSelectedGroup(profileName) {
-        assignProfileToGroup(profileName, selectedGroupId);
+    function assignImportedProfileToGroup(profileName) {
+        if (pendingImportGroupId === "__new__") {
+            const id = "group-" + Date.now();
+            const name = newImportGroupName.trim().slice(0, 40);
+            const next = profileGroups.slice();
+            next.push({
+                id: id,
+                name: name,
+                profiles: [profileName]
+            });
+            profileGroups = next;
+            chooseGroup(id);
+            pendingImportGroupId = id;
+            newImportGroupName = I18n.t("Группа " + (next.length + 1), "Group " + (next.length + 1));
+            persistGroups();
+            return;
+        }
+
+        const target = profileGroups.some(group => group.id === pendingImportGroupId)
+            ? pendingImportGroupId
+            : selectedGroupId;
+        assignProfileToGroup(profileName, target);
+        chooseGroup(target);
     }
 
     function beginRenameGroup(group) {
@@ -425,6 +435,9 @@ Item {
             }
             newProfileName = candidate;
         }
+        pendingImportGroupId = selectedGroupId;
+        newImportGroupName = I18n.t("Группа " + (profileGroups.length + 1), "Group " + (profileGroups.length + 1));
+        lastMessage = "";
         // PopupWindow is an xdg_popup; it is not a reliable keyboard-input surface
         // for text fields on every Wayland compositor. Move editing to a layer overlay.
         popup.visible = false;
@@ -510,6 +523,11 @@ Item {
                 "VPN с таким именем уже есть. Выбери другое имя, чтобы не перезаписать профиль.",
                 "A VPN with this name already exists. Choose another name so the saved profile is not replaced."
             );
+            return;
+        }
+
+        if (pendingImportGroupId === "__new__" && !newImportGroupName.trim()) {
+            lastMessage = I18n.t("Введи название новой группы.", "Enter a name for the new group.");
             return;
         }
 
@@ -746,7 +764,7 @@ Item {
                             compact: true
                             flat: true
                             icon: "plus"
-                            enabled: !root.busy && !root.connected
+                            enabled: !root.busy
                             onClicked: root.openImportDialog()
                         }
                     }
@@ -755,7 +773,7 @@ Item {
                         id: groupScroller
                         visible: true
                         width: parent.width
-                        height: parent.height - Skin.px(105)
+                        height: parent.height - Skin.px(67)
                         clip: true
                         contentWidth: width
                         contentHeight: groupsColumn.implicitHeight
@@ -929,15 +947,6 @@ Item {
                                 }
                             }
                         }
-                    }
-
-                    PxButton {
-                        width: parent.width
-                        flat: true
-                        compact: true
-                        icon: "plus"
-                        text: I18n.t("Новая группа", "New group")
-                        onClicked: root.createGroup()
                     }
 
                     PxText {
@@ -1148,6 +1157,26 @@ Item {
                         color: Skin.textDim
                         horizontalAlignment: Text.AlignHCenter
                         elide: Text.ElideMiddle
+                    }
+
+                    PxButton {
+                        width: parent.width
+                        compact: true
+                        flat: true
+                        text: root.pingBusy
+                            ? I18n.t("Проверка пинга…", "Checking ping…")
+                            : I18n.t("Проверить пинг", "Check ping")
+                        enabled: !root.busy && !root.pingBusy && root.profileNames.indexOf(root.selectedProfile) >= 0
+                        onClicked: root.runPing(false)
+                    }
+
+                    PxText {
+                        kind: "tiny"
+                        visible: root.pingResults[root.selectedProfile] !== undefined
+                        width: parent.width
+                        text: I18n.t("Пинг: ", "Ping: ") + root.pingResults[root.selectedProfile]
+                        color: Skin.accent
+                        horizontalAlignment: Text.AlignHCenter
                     }
 
                     PxText {
@@ -1598,7 +1627,7 @@ Item {
                     "VPN profile saved in the system profile store."
                 );
                 root.newProfileName = importedName;
-                root.assignProfileToSelectedGroup(importedName);
+                root.assignImportedProfileToGroup(importedName);
                 if (!root.connected)
                     root.chooseProfile(importedName);
                 else
@@ -1753,7 +1782,7 @@ Item {
             if (exitCode === 0) {
                 root.lastMessage = I18n.t("Профиль сохранён.", "Profile saved.");
                 root.newProfileName = importedName;
-                root.assignProfileToSelectedGroup(importedName);
+                root.assignImportedProfileToGroup(importedName);
                 if (!root.connected)
                     root.chooseProfile(importedName);
                 else
@@ -1937,11 +1966,41 @@ Item {
                 PxField {
                     id: vlessLinkField
                     width: parent.width
-                    password: true
+                    password: false
                     keepFocus: true
                     text: root.vlessLink
-                    placeholder: I18n.t("VLESS-ссылка (скрытый ввод)", "VLESS link (hidden)")
+                    placeholder: I18n.t("Вставь VLESS-ссылку", "Paste VLESS link")
                     onEdited: root.vlessLink = text
+                }
+                PxText {
+                    width: parent.width
+                    text: I18n.t("Группа", "Group")
+                    color: Skin.ink(root.screenName)
+                    font.bold: true
+                }
+                PxCombo {
+                    width: parent.width
+                    model: [{
+                        label: I18n.t("Создать новую группу…", "Create a new group…"),
+                        value: "__new__"
+                    }].concat(root.profileGroups.map(group => ({
+                        label: group.name,
+                        value: group.id
+                    })))
+                    currentValue: root.pendingImportGroupId
+                    onActivated: value => {
+                        root.pendingImportGroupId = value;
+                        if (value === "__new__" && !root.newImportGroupName.trim())
+                            root.newImportGroupName = I18n.t("Группа " + (root.profileGroups.length + 1), "Group " + (root.profileGroups.length + 1));
+                    }
+                }
+                PxField {
+                    width: parent.width
+                    visible: root.pendingImportGroupId === "__new__"
+                    keepFocus: true
+                    text: root.newImportGroupName
+                    placeholder: I18n.t("Название новой группы", "New group name")
+                    onEdited: root.newImportGroupName = text
                 }
                 PxText {
                     width: parent.width
