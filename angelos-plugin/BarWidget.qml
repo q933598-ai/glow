@@ -1532,18 +1532,27 @@ Item {
         stdout: StdioCollector { id: profilesOutput }
         stderr: StdioCollector { id: profilesError }
         onExited: exitCode => {
-            const raw = profilesOutput.text.trim();
-            if (exitCode === 0 && raw !== "" && raw !== "No profiles found.") {
-                root.profileNames = raw.split(/\r?\n/).map(name => name.trim()).filter(name => name !== "");
-                root.reconcileGroups();
-                if (root.profileNames.indexOf(root.selectedProfile) < 0 && root.profileNames.length > 0)
-                    root.chooseProfile(root.profileNames[0]);
+            if (root.profilesRequestedMode !== root.selectedMode) {
+                root.profileRefreshPending = true;
             } else {
-                root.profileNames = [];
-                if (exitCode === 0)
+                const raw = profilesOutput.text.trim();
+                if (exitCode === 0 && raw !== "" && raw !== "No profiles found.") {
+                    root.profileNames = raw.split(/\r?\n/).map(name => name.trim()).filter(name => name !== "");
                     root.reconcileGroups();
-                if (exitCode !== 0)
-                    root.lastMessage = profilesError.text.trim() || I18n.t("Не удалось прочитать профили. Проверь установку Glow.", "Could not read profiles. Check the Glow installation.");
+                    if (root.profileNames.indexOf(root.selectedProfile) < 0 && root.profileNames.length > 0)
+                        root.chooseProfile(root.profileNames[0]);
+                } else {
+                    root.profileNames = [];
+                    if (exitCode === 0)
+                        root.reconcileGroups();
+                    if (exitCode !== 0)
+                        root.lastMessage = profilesError.text.trim() || I18n.t("Не удалось прочитать профили. Проверь установку Glow.", "Could not read profiles. Check the Glow installation.");
+                }
+            }
+
+            if (root.profileRefreshPending) {
+                root.profileRefreshPending = false;
+                Qt.callLater(root.refreshProfiles);
             }
         }
     }
@@ -1555,6 +1564,7 @@ Item {
         stderr: StdioCollector { id: tunImportError }
         onStarted: write(root.pendingImportLink + "\n")
         onExited: exitCode => {
+            const importedName = root.pendingImportName;
             root.busy = false;
             root.pendingImportLink = "";
             root.pendingImportName = "";
@@ -1584,10 +1594,12 @@ Item {
         onExited: exitCode => {
             const state = statusOutput.text.trim();
             const wasConnected = root.connected;
+            const wasInitialized = root.statusInitialized;
             root.serviceState = state;
             root.connected = exitCode === 0 && state === "active";
-            if (root.statusInitialized && !wasConnected && root.connected) {
-                root.showConnectionEffect();
+            if (root.connected && (!wasInitialized || !wasConnected)) {
+                if (wasInitialized)
+                    root.showConnectionEffect();
                 root.connectedSeconds = 0;
                 root.refreshConnectionTime();
             } else if (!root.connected) {
@@ -1611,7 +1623,7 @@ Item {
         onExited: exitCode => {
             if (exitCode !== 0 || !root.connected)
                 return;
-            const values = connectionTimeOutput.text.trim().split(/\\r?\\n/);
+            const values = connectionTimeOutput.text.trim().split(/\r?\n/);
             const activeUsec = Number(values[0]);
             const uptime = Number((values[1] || "").trim().split(/\\s+/)[0]);
             if (Number.isFinite(activeUsec) && Number.isFinite(uptime) && activeUsec > 0 && uptime > 0)
@@ -1666,13 +1678,18 @@ Item {
         onExited: exitCode => {
             root.pingBusy = false;
             const raw = pingOutput.text.trim();
-            const lines = raw.split(/\\r?\\n/).filter(line => line.length > 0);
+            const lines = raw.split(/\r?\n/).filter(line => line.length > 0);
+            const nextResults = {};
             root.pingResultsText = lines.map(line => {
-                const columns = line.split("\\t");
-                if (columns.length >= 3 && columns[1] === "ERROR")
+                const columns = line.split("\t");
+                if (columns.length >= 3 && columns[1] === "ERROR") {
+                    nextResults[columns[0]] = "ERR";
                     return columns[0] + " — " + I18n.t("нет ответа", "unreachable");
+                }
+                nextResults[columns[0]] = columns[1] || "";
                 return columns[0] + " — " + columns.slice(1).join(" ");
-            }).join("\\n");
+            }).join("\n");
+            root.pingResults = nextResults;
             if (exitCode !== 0 && root.pingResultsText === "")
                 root.lastMessage = pingError.text.trim() || I18n.t("Проверка задержки завершилась с ошибкой.", "Latency check failed.");
         }
