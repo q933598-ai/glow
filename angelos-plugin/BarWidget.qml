@@ -47,7 +47,9 @@ Item {
     property string activePage: "servers"
     property var profileGroups: []
     property var collapsedGroups: []
-    property string selectedGroupId: plugin ? plugin.get("selected_group", "main") : "main"
+    property string selectedGroupId: plugin
+        ? plugin.get(selectedMode === "tun" ? "selected_group_tun" : "selected_group", "main")
+        : "main"
     property bool groupsInitialized: false
 
     readonly property bool mac: Skin.mac
@@ -306,7 +308,7 @@ Item {
 
     function chooseGroup(groupId) {
         selectedGroupId = groupId;
-        savePreference("selected_group", groupId);
+        savePreference(selectedMode === "tun" ? "selected_group_tun" : "selected_group", groupId);
     }
 
     function createGroup() {
@@ -404,7 +406,7 @@ Item {
         if (busy)
             return;
 
-        if (selectedMode === "system-proxy" && !/^[A-Za-z0-9_-]{1,48}$/.test(selectedProfile)) {
+        if (!/^[A-Za-z0-9_-]{1,48}$/.test(selectedProfile)) {
             lastMessage = I18n.t("Некорректное имя профиля.", "Invalid profile name.");
             return;
         }
@@ -466,7 +468,7 @@ Item {
         const link = vlessLink.trim();
         const profile = newProfileName.trim();
 
-        if (selectedMode === "system-proxy" && !/^[A-Za-z0-9_-]{1,48}$/.test(profile)) {
+        if (!/^[A-Za-z0-9_-]{1,48}$/.test(profile)) {
             lastMessage = I18n.t("Имя: латинские буквы, цифры, дефис или подчёркивание.", "Use letters, numbers, - or _ for the profile name.");
             return;
         }
@@ -475,14 +477,13 @@ Item {
             return;
         }
 
-        pendingImportName = selectedMode === "tun" ? "default" : profile;
+        pendingImportName = profile;
         pendingImportLink = link;
         busy = true;
         lastMessage = "";
 
         if (selectedMode === "tun") {
-            // The TUN unit runs as root and reads /etc/glow/profiles/default.vless.
-            // Close the keyboard-focused editor before asking Polkit for permission.
+            // System profiles are named independently and never replace default implicitly.
             importDialogOpen = false;
             tunImportDelay.start();
         } else {
@@ -714,51 +715,9 @@ Item {
                         }
                     }
 
-                    Rectangle {
-                        visible: root.selectedMode === "tun"
-                        width: parent.width
-                        height: Skin.px(44)
-                        radius: Skin.radius
-                        color: Theme.panel
-                        border.width: 1
-                        border.color: Skin.accent
-                        Row {
-                            anchors.fill: parent
-                            anchors.leftMargin: Skin.px(10)
-                            anchors.rightMargin: Skin.px(8)
-                            spacing: Skin.px(8)
-                            GlowServerIcon {
-                                anchors.verticalCenter: parent.verticalCenter
-                                iconPixel: Skin.px(1)
-                                tint: Skin.accent
-                            }
-                            Column {
-                                anchors.verticalCenter: parent.verticalCenter
-                                spacing: Skin.px(1)
-                                PxText {
-                                    text: "default"
-                                    color: Skin.ink(root.screenName)
-                                    font.bold: true
-                                }
-                                PxText {
-                        kind: "tiny"
-                                    text: I18n.t("Системный профиль TUN", "System TUN profile")
-                                    color: Skin.textDim
-                                }
-                            }
-                            Rectangle {
-                                width: Skin.px(4)
-                                height: width
-                                radius: Skin.radius
-                                color: root.connected ? Skin.accent : Skin.textFaint
-                                anchors.verticalCenter: parent.verticalCenter
-                            }
-                        }
-                    }
-
                     Flickable {
                         id: groupScroller
-                        visible: root.selectedMode === "system-proxy"
+                        visible: true
                         width: parent.width
                         height: parent.height - Skin.px(105)
                         clip: true
@@ -799,6 +758,7 @@ Item {
 
                                             PxText {
                                                 anchors.fill: parent
+                                                visible: root.editingGroupId !== groupDelegate.groupData.id
                                                 text: groupDelegate.groupData.name
                                                 color: root.selectedGroupId === groupDelegate.groupData.id ? Skin.accent : Skin.ink(root.screenName)
                                                 font.bold: true
@@ -806,15 +766,29 @@ Item {
                                                 elide: Text.ElideRight
                                             }
 
+                                            PxField {
+                                                id: groupNameField
+                                                anchors.fill: parent
+                                                visible: root.editingGroupId === groupDelegate.groupData.id
+                                                keepFocus: true
+                                                text: root.editingGroupName
+                                                placeholder: I18n.t("Название группы", "Group name")
+                                                onEdited: root.editingGroupName = text
+                                                Keys.onReturnPressed: root.commitGroupRename()
+                                                Keys.onEscapePressed: root.cancelGroupRename()
+                                            }
+
                                             MouseArea {
                                                 anchors.fill: parent
+                                                visible: root.editingGroupId !== groupDelegate.groupData.id
                                                 cursorShape: Qt.PointingHandCursor
                                                 onClicked: root.chooseGroup(groupDelegate.groupData.id)
+                                                onDoubleClicked: root.beginRenameGroup(groupDelegate.groupData)
                                             }
                                         }
 
                                         PxText {
-                        kind: "tiny"
+                                            kind: "tiny"
                                             text: String(groupDelegate.groupData.profiles.length)
                                             color: Skin.textDim
                                             verticalAlignment: Text.AlignVCenter
@@ -823,8 +797,16 @@ Item {
                                         PxButton {
                                             compact: true
                                             flat: true
+                                            icon: "check"
+                                            visible: root.editingGroupId === groupDelegate.groupData.id
+                                            onClicked: root.commitGroupRename()
+                                        }
+
+                                        PxButton {
+                                            compact: true
+                                            flat: true
                                             icon: "close"
-                                            visible: root.profileGroups.length > 1
+                                            visible: root.profileGroups.length > 1 && root.editingGroupId !== groupDelegate.groupData.id
                                             onClicked: root.removeGroup(groupDelegate.groupData.id)
                                         }
                                     }
@@ -863,7 +845,15 @@ Item {
                                                         color: Skin.ink(root.screenName)
                                                         verticalAlignment: Text.AlignVCenter
                                                         elide: Text.ElideRight
-                                                        width: parent.width - Skin.px(44)
+                                                        width: parent.width - Skin.px(70)
+                                                    }
+                                                    PxButton {
+                                                        width: Skin.px(24)
+                                                        compact: true
+                                                        flat: true
+                                                        icon: "chevron-right"
+                                                        visible: root.selectedGroupId !== groupDelegate.groupData.id
+                                                        onClicked: root.assignProfileToGroup(profileName, root.selectedGroupId)
                                                     }
                                                 }
 
@@ -871,7 +861,10 @@ Item {
                                                     anchors.fill: parent
                                                     enabled: !root.busy && !root.connected
                                                     cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                                    onClicked: root.chooseProfile(profileName)
+                                                    onClicked: {
+                                                        root.chooseGroup(groupDelegate.groupData.id);
+                                                        root.chooseProfile(profileName);
+                                                    }
                                                 }
                                             }
                                         }
@@ -890,7 +883,6 @@ Item {
                     }
 
                     PxButton {
-                        visible: root.selectedMode === "system-proxy"
                         width: parent.width
                         flat: true
                         compact: true
@@ -901,9 +893,9 @@ Item {
 
                     PxText {
                         kind: "tiny"
-                        visible: root.selectedMode === "system-proxy" && root.profileNames.length === 0
+                        visible: root.profileNames.length === 0
                         width: parent.width
-                        text: I18n.t("Добавь VLESS-ссылку кнопкой «+» выше.", "Import a VLESS link with the + button above.")
+                        text: I18n.t("Добавь VLESS-профиль кнопкой «+» выше.", "Import a VLESS profile with the + button above.")
                         color: Skin.textDim
                         wrapMode: Text.WordWrap
                     }
@@ -1439,10 +1431,13 @@ Item {
             root.vlessLink = "";
             if (exitCode === 0) {
                 root.lastMessage = I18n.t(
-                    "Системный профиль TUN сохранён как default. Теперь нажми «Подключить».",
-                    "System TUN profile saved as default. Press Connect now."
+                    "VPN-профиль сохранён в системном хранилище.",
+                    "VPN profile saved in the system profile store."
                 );
-                root.refreshStatus();
+                root.newProfileName = importedName;
+                root.assignProfileToSelectedGroup(importedName);
+                root.chooseProfile(importedName);
+                root.refreshProfiles();
             } else {
                 root.lastMessage = tunImportError.text.trim() || tunImportOutput.text.trim() || I18n.t(
                     "Не удалось сохранить системный профиль TUN.",
@@ -1548,7 +1543,7 @@ Item {
         repeat: false
         onTriggered: tunImporter.exec([
             "pkexec", "/usr/bin/glow", "import",
-            "--system", "--name", "default", "--stdin", "--force"
+            "--system", "--name", root.pendingImportName, "--stdin"
         ])
     }
 
@@ -1581,10 +1576,7 @@ Item {
         onVisibleChanged: {
             if (visible)
                 Qt.callLater(() => {
-                    if (root.selectedMode === "tun")
-                        vlessLinkField.focusField();
-                    else
-                        profileNameField.focusField();
+                    profileNameField.focusField();
                 });
         }
 
@@ -1632,8 +1624,8 @@ Item {
                     width: parent.width
                     visible: root.selectedMode === "tun"
                     text: I18n.t(
-                        "Для TUN профиль будет сохранён как системный default в /etc/glow/profiles. Понадобится пароль администратора.",
-                        "For TUN, the link will be saved as the system profile 'default' under /etc/glow/profiles. Administrator authorization is required."
+                        "TUN-профили хранятся отдельно в /etc/glow/profiles. Каждая ссылка получает собственное имя; существующие профили не заменяются.",
+                        "TUN profiles are stored separately under /etc/glow/profiles. Each link gets its own name; existing profiles are not replaced."
                     )
                     color: Skin.textDim
                     kind: "tiny"
@@ -1642,10 +1634,10 @@ Item {
                 PxField {
                     id: profileNameField
                     width: parent.width
-                    visible: root.selectedMode === "system-proxy"
+                    visible: true
                     keepFocus: true
                     text: root.newProfileName
-                    placeholder: I18n.t("Имя профиля", "Profile name")
+                    placeholder: I18n.t("Имя VPN (латиница)", "VPN name (Latin letters)")
                     onEdited: root.newProfileName = text
                 }
                 PxField {
