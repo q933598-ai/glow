@@ -863,7 +863,7 @@ Item {
                                                         color: Skin.ink(root.screenName)
                                                         verticalAlignment: Text.AlignVCenter
                                                         elide: Text.ElideRight
-                                                        width: parent.width - Skin.px(70)
+                                                        width: parent.width - Skin.px(92)
                                                     }
                                                     PxText {
                                                         kind: "tiny"
@@ -1246,8 +1246,8 @@ Item {
                             anchors.margins: Skin.px(11)
                             text: root.selectedMode === "tun"
                                 ? I18n.t(
-                                    "TUN направляет системный трафик через виртуальный сетевой интерфейс. Подходит для приложений, которые игнорируют системный прокси. Для работы нужен системный профиль default и разрешение Polkit.",
-                                    "TUN routes system traffic through a virtual network interface. It also covers applications that ignore the system proxy. It requires the system profile 'default' and Polkit authorization."
+                                    "TUN направляет системный трафик через виртуальный сетевой интерфейс. Можно выбрать любой сохранённый системный профиль. Для работы нужно разрешение Polkit.",
+                                    "TUN routes system traffic through a virtual network interface and covers applications that ignore the system proxy. Select any saved system profile. Polkit authorization is required."
                                 )
                                 : I18n.t(
                                     "System Proxy включает локальный HTTP/SOCKS-прокси и системные настройки прокси рабочего стола. Некоторые приложения могут игнорировать системный прокси.",
@@ -1625,7 +1625,7 @@ Item {
                 return;
             const values = connectionTimeOutput.text.trim().split(/\r?\n/);
             const activeUsec = Number(values[0]);
-            const uptime = Number((values[1] || "").trim().split(/\\s+/)[0]);
+            const uptime = Number((values[1] || "").trim().split(/\s+/)[0]);
             if (Number.isFinite(activeUsec) && Number.isFinite(uptime) && activeUsec > 0 && uptime > 0)
                 root.connectedSeconds = Math.max(0, Math.floor(uptime - activeUsec / 1000000));
         }
