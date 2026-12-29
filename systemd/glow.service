@@ -9,14 +9,16 @@ Type=simple
 User=root
 RuntimeDirectory=glow
 RuntimeDirectoryMode=0700
-ExecStart=/usr/bin/glow connect --system --profile default --mode tun --engine /usr/bin/sing-box
+Environment=GLOW_PROFILE=default
+EnvironmentFile=-/etc/glow/active-profile
+ExecStart=/usr/bin/glow connect --system --profile ${GLOW_PROFILE} --mode tun --engine /usr/bin/sing-box
 Restart=on-failure
 RestartSec=30
 KillMode=control-group
 TimeoutStopSec=15
 
-# sing-box needs network administration rights for the TUN interface,
-# routing and nftables auto_redirect. Keep the service independent of Niri.
+# sing-box needs network administration rights for TUN routing and nftables.
+# Keep the service independent of Niri and Quickshell.
 CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
 AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW
 NoNewPrivileges=true
