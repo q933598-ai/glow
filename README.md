@@ -26,13 +26,15 @@ Glow is designed as a standalone Linux service with a native AngelOS panel plugi
 
 The shield icon opens a compact Quickshell popup anchored to the AngelOS panel. Its left rail switches between the grouped server list, connection settings and plugin information. The server page keeps the profile list beside the main connect/disconnect control.
 
-System Proxy profiles can be arranged into local groups. Groups are stored as plugin preferences; the underlying VLESS profile files are not changed. Profiles that existed before grouping was added are placed in the first group automatically. New imports are added to the currently selected group. Removing a group moves its profiles to another remaining group.
+Profiles in both TUN and System Proxy can be arranged into independent local groups. Group names can be edited by double-clicking them; a profile can be moved to another group with the arrow beside it. Group membership and the selected group are stored separately for each connection mode.
 
-TUN continues to use the separate system profile named `default`; it is shown as a single system entry because the current unprivileged profile-list command only lists user profiles.
+Every VPN profile has its own name and file. Importing another link never silently replaces an existing profile: duplicate names are rejected unless the CLI is explicitly called with `--force`. New profiles can be imported while a connection is active; the active VPN stays selected, and the new profile is added to the chosen group for later use. TUN profiles live in `/etc/glow/profiles/`; System Proxy profiles live in `~/.config/glow/profiles/`.
 
 The popup is native QML and uses the existing Glow CLI/systemd controls. It does not create a separate desktop application window. Its shield and server rack are custom AngelOS pixel bitmaps; text uses the shell's `PxText` font roles and native pixel-grid sizes. Surfaces use AngelOS `Theme.panel` / `Theme.panelAlt` tokens and a Wayland blur region, so their opacity follows the desktop's transparency and blur settings.
 
 When a connection changes from disconnected to active, the power control shows a short four-second accent-colored aura. An original four-second phonk-style beat can play at the same time. Aura and sound have separate persistent toggles in Settings; audio playback uses `pw-play` or `paplay` when available.
+
+The connection page shows an `HH:MM:SS` uptime based on the active systemd unit timestamp; it is restored when AngelOS reloads. Latency checks can test the selected VPN or all saved profiles. Each result runs a temporary sing-box proxy and measures a TCP connection through the VLESS route (not ICMP ping). TUN checks request Polkit because the system VLESS profile files remain root-readable only.
 
 The Settings page can restart the active systemd connection service and reload the AngelOS shell. The latter reloads the whole shell, not only Glow. TUN restart is limited by the installed Polkit rule to `glow.service`.
 
@@ -76,13 +78,13 @@ bash scripts/install-angelos-plugin.sh
 
 The installer copies the plugin to `~/.config/angelos/plugins/glow`, validates its manifest and reloads AngelOS so the updated QML files are picked up. Then open AngelOS → Settings → Plugins and enable Glow.
 
-To avoid a password prompt every time you start or stop TUN, install the narrowly-scoped Polkit rule once:
+To allow the AngelOS panel to start, stop and restart only `glow.service` without repeatedly prompting, install the narrowly-scoped Polkit rule once:
 
 ```bash
 bash scripts/install-polkit-rule.sh
 ```
 
-It grants active local members of `wheel` permission to start and stop only `glow.service`. It does not grant general root access or permission to edit system units. Importing/replacing the system TUN profile still requires administrator authorization.
+It grants active local members of `wheel` permission to start, stop and restart only `glow.service`. It does not grant general root access or permission to edit system units. Importing TUN profiles, running privileged TUN latency checks, and changing boot autostart still require administrator authorization.
 
 System Proxy runs inside the logged-in desktop session and should **not** be started with sudo.
 
@@ -92,17 +94,17 @@ Import a profile from the terminal (the link prompt is hidden):
 glow import --name default
 ```
 
-For the AngelOS panel popup, install the user unit once from the repository root:
+Install both systemd units once from the repository root:
 
 ```bash
-mkdir -p ~/.config/systemd/user
-install -Dm644 systemd/glow-user@.service ~/.config/systemd/user/glow-user@.service
-systemctl --user daemon-reload
+bash scripts/install-systemd-units.sh
 ```
+
+This installs the system TUN service and the per-profile System Proxy user unit, then reloads both systemd managers.
 
 After that, the shield popup can import a profile, select it, and start/stop its System Proxy session. In the import dialog, select **System Proxy** first to save a user profile under `~/.config/glow/profiles/` (or `$XDG_CONFIG_HOME/glow/profiles/`) with mode `0600`.
 
-For TUN, select **TUN** in the popup before opening the import dialog. The **Save for TUN** action requests Polkit authorization and writes the link as the system profile `/etc/glow/profiles/default.vless`, which is the file read by `glow.service`. After the import succeeds, press **Connect** in the popup. The CLI foreground command remains available:
+For TUN, select **TUN** before importing. The profile name is saved separately under `/etc/glow/profiles/<name>.vless`; selecting it in the popup updates the active system profile before starting `glow.service`. Existing profiles are not overwritten. The CLI foreground command remains available:
 
 ```bash
 glow connect --profile default --mode system-proxy
@@ -120,17 +122,25 @@ sudo glow connect --system --profile test --mode tun
 
 Press `Ctrl+C` to stop the foreground connection. For the AngelOS popup's TUN option, use the system profile name `default` and install the system unit; the popup starts/stops it through Polkit.
 
-## Boot autostart (before graphical login)
+## Boot autostart
 
-The system unit starts TUN mode independently of Niri and Quickshell. Import a system profile first, then install and enable the unit:
+The Settings page has an autostart toggle for the selected profile. TUN uses the system service and can start before graphical login. System Proxy uses a user service and starts when that user logs into the desktop session.
+
+To configure TUN autostart from the terminal:
 
 ```bash
-sudo glow import --system --name default
-sudo install -Dm644 systemd/glow.service /etc/systemd/system/glow.service
-sudo systemctl daemon-reload
-sudo systemctl enable --now glow.service
+sudo glow import --system --name home
+sudo glow autostart --profile home --enable
 sudo systemctl status glow.service
 ```
+
+To disable it:
+
+```bash
+sudo glow autostart --profile home --disable
+```
+
+For System Proxy, enable autostart from the Glow settings while that profile is selected. Glow enables `glow-user@<profile>.service` under the user's `default.target`.
 
 Stop it from TTY:
 
@@ -144,7 +154,7 @@ Logs:
 sudo journalctl -u glow.service -f
 ```
 
-The system service uses `/etc/glow/profiles/default.vless`; it does not read a user's home directory.
+The system service reads the selected profile name from `/etc/glow/active-profile` and the corresponding root-only file under `/etc/glow/profiles/`.
 
 ## Secure profile input
 
@@ -190,12 +200,17 @@ TUN is the mode used by the system boot service. System Proxy is session-scoped 
 ```text
 glow doctor
 glow validate [vless-link] [--mode tun|system-proxy]
-glow import [vless-link] [--name default] [--system] [--stdin] [--force]
+glow import [vless-link] [--name NAME] [--system] [--stdin] [--force]
 glow profiles [--system]
-glow connect [--profile default] [--mode tun|system-proxy] [--system]
+glow ping [--profile NAME | --all] [--system]
+glow select-system-profile --profile NAME
+glow autostart --profile NAME --enable|--disable
+glow connect [--profile NAME] [--mode tun|system-proxy] [--system]
 glow status
 glow stop
 ```
+
+`glow ping` starts a temporary sing-box instance for each profile and tests a TCP connection through the VLESS route. It reports the time to establish that proxied connection; it is not an ICMP echo test.
 
 `glow status` and `glow stop` currently manage the systemd boot service. User proxy sessions are managed with `systemctl --user start|stop glow-user@<profile>.service`. The panel status reflects whether the systemd service is active; continuous server reachability monitoring is not implemented yet.
 
