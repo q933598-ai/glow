@@ -841,6 +841,7 @@ Item {
                                                         tint: Skin.accent
                                                     }
                                                     PxText {
+                                                        id: profileLabel
                                                         text: profileName
                                                         color: Skin.ink(root.screenName)
                                                         verticalAlignment: Text.AlignVCenter
@@ -858,7 +859,7 @@ Item {
                                                 }
 
                                                 MouseArea {
-                                                    anchors.fill: parent
+                                                    anchors.fill: profileLabel
                                                     enabled: !root.busy && !root.connected
                                                     cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
                                                     onClicked: {
@@ -1095,12 +1096,19 @@ Item {
                     PxText {
                         kind: "tiny"
                         width: parent.width
-                        text: root.selectedMode === "tun"
-                            ? I18n.t("Системный профиль · default", "System profile · default")
-                            : root.selectedProfile + " · System Proxy"
+                        text: root.selectedProfile + (root.selectedMode === "tun" ? " · TUN" : " · System Proxy")
                         color: Skin.textDim
                         horizontalAlignment: Text.AlignHCenter
                         elide: Text.ElideMiddle
+                    }
+
+                    PxText {
+                        kind: "tiny"
+                        visible: root.connected
+                        width: parent.width
+                        text: I18n.t("Подключено · ", "Connected · ") + root.formattedConnectionTime()
+                        color: Skin.accent
+                        horizontalAlignment: Text.AlignHCenter
                     }
 
                     Rectangle {
@@ -1327,6 +1335,103 @@ Item {
                         wrapMode: Text.WordWrap
                     }
 
+                    Rectangle {
+                        width: parent.width
+                        height: 1
+                        color: Skin.separator
+                    }
+
+                    PxText {
+                        text: I18n.t("Автозапуск", "Autostart")
+                        color: Skin.ink(root.screenName)
+                        font.bold: true
+                    }
+
+                    Row {
+                        width: parent.width
+                        spacing: Skin.px(8)
+                        PxText {
+                            width: parent.width - Skin.px(94)
+                            text: root.selectedMode === "tun"
+                                ? I18n.t("При загрузке компьютера", "At computer startup")
+                                : I18n.t("При входе в рабочий стол", "At desktop login")
+                            color: Skin.textDim
+                            anchors.verticalCenter: parent.verticalCenter
+                            wrapMode: Text.WordWrap
+                        }
+                        PxButton {
+                            compact: true
+                            flat: true
+                            text: root.autostartEnabled ? I18n.t("ВКЛ", "ON") : I18n.t("ВЫКЛ", "OFF")
+                            checked: root.autostartEnabled
+                            enabled: !root.busy && !root.pingBusy && root.profileNames.indexOf(root.selectedProfile) >= 0
+                            onClicked: root.setAutostart(!root.autostartEnabled)
+                        }
+                    }
+
+                    PxText {
+                        kind: "tiny"
+                        width: parent.width
+                        text: root.selectedMode === "tun"
+                            ? I18n.t("TUN запускается системной службой ещё до входа в аккаунт.", "TUN starts as a system service before you log in.")
+                            : I18n.t("System Proxy запускается вместе с пользовательской сессией.", "System Proxy starts with your desktop user session.")
+                        color: Skin.textFaint
+                        wrapMode: Text.WordWrap
+                    }
+
+                    Rectangle {
+                        width: parent.width
+                        height: 1
+                        color: Skin.separator
+                    }
+
+                    PxText {
+                        text: I18n.t("Проверка задержки", "Latency check")
+                        color: Skin.ink(root.screenName)
+                        font.bold: true
+                    }
+
+                    Row {
+                        width: parent.width
+                        spacing: Skin.px(6)
+                        PxButton {
+                            compact: true
+                            flat: true
+                            text: I18n.t("Выбранный VPN", "Selected VPN")
+                            enabled: !root.pingBusy && root.profileNames.indexOf(root.selectedProfile) >= 0
+                            onClicked: root.runPing(false)
+                        }
+                        PxButton {
+                            compact: true
+                            flat: true
+                            text: I18n.t("Все VPN", "All VPNs")
+                            enabled: !root.pingBusy && root.profileNames.length > 0
+                            onClicked: root.runPing(true)
+                        }
+                    }
+
+                    PxText {
+                        kind: "tiny"
+                        visible: root.pingBusy
+                        text: I18n.t("Проверка соединений…", "Testing connections…")
+                        color: Skin.textDim
+                    }
+
+                    PxText {
+                        kind: "tiny"
+                        visible: root.pingResultsText !== ""
+                        width: parent.width
+                        text: root.pingResultsText
+                        color: Skin.accent
+                        wrapMode: Text.WordWrap
+                    }
+
+                    Rectangle {
+                        width: parent.width
+                        height: 1
+                        color: Skin.separator
+                    }
+
                     PxButton {
                         flat: true
                         compact: true
@@ -1456,8 +1561,13 @@ Item {
             const wasConnected = root.connected;
             root.serviceState = state;
             root.connected = exitCode === 0 && state === "active";
-            if (root.statusInitialized && !wasConnected && root.connected)
+            if (root.statusInitialized && !wasConnected && root.connected) {
                 root.showConnectionEffect();
+                root.connectedSeconds = 0;
+                root.refreshConnectionTime();
+            } else if (!root.connected) {
+                root.connectedSeconds = 0;
+            }
             root.statusInitialized = true;
             root.statusKnown = true;
             if (state === "failed" && root.selectedMode === "tun")
@@ -1467,6 +1577,79 @@ Item {
                 );
             else if (exitCode !== 0 && statusError.text.trim().indexOf("could not be found") >= 0)
                 root.lastMessage = I18n.t("Не найден user-unit. Инструкция есть в настройках Glow.", "User service unit not found. See Glow settings for setup.");
+        }
+    }
+
+    Process {
+        id: connectionTimeProcess
+        stdout: StdioCollector { id: connectionTimeOutput }
+        onExited: exitCode => {
+            if (exitCode !== 0 || !root.connected)
+                return;
+            const values = connectionTimeOutput.text.trim().split(/\\r?\\n/);
+            const activeUsec = Number(values[0]);
+            const uptime = Number((values[1] || "").trim().split(/\\s+/)[0]);
+            if (Number.isFinite(activeUsec) && Number.isFinite(uptime) && activeUsec > 0 && uptime > 0)
+                root.connectedSeconds = Math.max(0, Math.floor(uptime - activeUsec / 1000000));
+        }
+    }
+
+    Process {
+        id: autostartStatusProcess
+        stdout: StdioCollector { id: autostartStatusOutput }
+        onExited: exitCode => {
+            const state = autostartStatusOutput.text.trim();
+            root.autostartEnabled = exitCode === 0 && (state === "enabled" || state === "enabled-runtime");
+        }
+    }
+
+    Process {
+        id: autostartProcess
+        stdout: StdioCollector { id: autostartOutput }
+        stderr: StdioCollector { id: autostartError }
+        onExited: exitCode => {
+            root.busy = false;
+            if (exitCode === 0) {
+                root.autostartEnabled = root.pendingAutostart;
+                root.lastMessage = "";
+            } else {
+                root.lastMessage = autostartError.text.trim() || autostartOutput.text.trim() || I18n.t("Не удалось изменить автозапуск.", "Could not change autostart.");
+            }
+            Qt.callLater(root.refreshAutostart);
+        }
+    }
+
+    Process {
+        id: systemProfileProcess
+        stdout: StdioCollector { id: systemProfileOutput }
+        stderr: StdioCollector { id: systemProfileError }
+        onExited: exitCode => {
+            if (exitCode === 0) {
+                actionProcess.exec(["systemctl", "start", "glow.service"]);
+            } else {
+                root.busy = false;
+                root.lastMessage = systemProfileError.text.trim() || systemProfileOutput.text.trim() || I18n.t("Не удалось выбрать TUN-профиль.", "Could not select the TUN profile.");
+                root.refreshStatus();
+            }
+        }
+    }
+
+    Process {
+        id: pingProcess
+        stdout: StdioCollector { id: pingOutput }
+        stderr: StdioCollector { id: pingError }
+        onExited: exitCode => {
+            root.pingBusy = false;
+            const raw = pingOutput.text.trim();
+            const lines = raw.split(/\\r?\\n/).filter(line => line.length > 0);
+            root.pingResultsText = lines.map(line => {
+                const columns = line.split("\\t");
+                if (columns.length >= 3 && columns[1] === "ERROR")
+                    return columns[0] + " — " + I18n.t("нет ответа", "unreachable");
+                return columns[0] + " — " + columns.slice(1).join(" ");
+            }).join("\\n");
+            if (exitCode !== 0 && root.pingResultsText === "")
+                root.lastMessage = pingError.text.trim() || I18n.t("Проверка задержки завершилась с ошибкой.", "Latency check failed.");
         }
     }
 
@@ -1513,6 +1696,33 @@ Item {
         interval: 4000
         repeat: false
         onTriggered: root.auraActive = false
+    }
+
+    Timer {
+        interval: 1000
+        repeat: true
+        running: root.connected
+        onTriggered: root.connectedSeconds += 1
+    }
+
+    Timer {
+        id: systemProfileDelay
+        interval: 250
+        repeat: false
+        onTriggered: systemProfileProcess.exec([
+            "pkexec", "/usr/bin/glow", "select-system-profile", "--profile", root.selectedProfile
+        ])
+    }
+
+    Timer {
+        id: autostartDelay
+        interval: 250
+        repeat: false
+        onTriggered: autostartProcess.exec([
+            "pkexec", "/usr/bin/glow", "autostart",
+            "--profile", root.selectedProfile,
+            root.pendingAutostart ? "--enable" : "--disable"
+        ])
     }
 
     Process {
@@ -1699,11 +1909,15 @@ Item {
         interval: 5000
         repeat: true
         running: root.visible
-        onTriggered: root.refreshStatus()
+        onTriggered: {
+            root.refreshStatus();
+            root.refreshAutostart();
+        }
     }
 
     Component.onCompleted: {
         refreshProfiles();
         refreshStatus();
+        refreshAutostart();
     }
 }
