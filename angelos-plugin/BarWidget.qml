@@ -184,6 +184,7 @@ Item {
             return;
         }
         pingBusy = true;
+        pingResults = ({});
         pingResultsText = "";
         const command = ["glow", "ping"];
         if (allProfiles)
@@ -769,7 +770,7 @@ Item {
                                         }
 
                                         Item {
-                                            width: parent.width - Skin.px(88)
+                                            width: parent.width - Skin.px(112)
                                             height: parent.height
 
                                             PxText {
@@ -863,6 +864,14 @@ Item {
                                                         verticalAlignment: Text.AlignVCenter
                                                         elide: Text.ElideRight
                                                         width: parent.width - Skin.px(70)
+                                                    }
+                                                    PxText {
+                                                        kind: "tiny"
+                                                        width: Skin.px(38)
+                                                        text: root.pingResults[profileName] || ""
+                                                        color: Skin.textDim
+                                                        horizontalAlignment: Text.AlignRight
+                                                        verticalAlignment: Text.AlignVCenter
                                                     }
                                                     PxButton {
                                                         width: Skin.px(24)
@@ -1257,7 +1266,7 @@ Item {
 
                     PxCombo {
                         width: parent.width
-                        visible: root.selectedMode === "system-proxy"
+                        visible: true
                         model: root.profileNames.map(name => ({ label: name, value: name }))
                         currentValue: root.selectedProfile
                         enabled: !root.busy && !root.connected
@@ -1268,7 +1277,7 @@ Item {
                     PxText {
                         width: parent.width
                         visible: root.selectedMode === "tun"
-                        text: I18n.t("Для TUN используется отдельный системный профиль default.", "TUN uses a separate system profile named default.")
+                        text: I18n.t("Выбранный TUN-профиль будет активирован при следующем подключении.", "The selected TUN profile is activated on the next connection.")
                         color: Skin.textDim
                         kind: "tiny"
                     }
