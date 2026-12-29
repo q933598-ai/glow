@@ -6,7 +6,7 @@ use std::{
 
 use clap::{Parser, Subcommand, ValueEnum};
 use glow_core::ConnectionMode;
-use glow_daemon::{list_profiles, ping_profile, run_profile, save_profile, set_system_profile, validate_link};
+use glow_daemon::{list_profiles, ping_profile, remove_profile, run_profile, save_profile, set_system_profile, validate_link};
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum ModeArg {
@@ -82,6 +82,15 @@ enum CommandKind {
     },
     /// List saved profile names.
     Profiles {
+        #[arg(long)]
+        system: bool,
+    },
+    /// Delete a saved VPN profile.
+    RemoveProfile {
+        /// Local profile name.
+        #[arg(long)]
+        name: String,
+        /// Delete from /etc/glow/profiles instead of the user directory (requires root).
         #[arg(long)]
         system: bool,
     },
@@ -204,6 +213,13 @@ fn run() -> Result<(), String> {
                     println!("{profile}");
                 }
             }
+        }
+        CommandKind::RemoveProfile { name, system } => {
+            if system && effective_uid() != Some(0) {
+                return Err("deleting a system profile requires administrator privileges".to_owned());
+            }
+            remove_profile(&name, system).map_err(|error| error.to_string())?;
+            println!("Removed profile '{name}'.");
         }
         CommandKind::Ping { profile, all, system, engine } => {
             let targets = if all {
